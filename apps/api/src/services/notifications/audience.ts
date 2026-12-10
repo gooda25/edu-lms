@@ -49,3 +49,15 @@ export async function resolveAudience(req: Request, spec: AudienceSpec) {
   if (!active.length) throw out("empty_audience", "لا يوجد مستلمون", "No recipients", 400);
   return { recipients: active.map((a) => a.id), schoolId, studentCount: studentIds.length };
 }
+
+// مستلمي شعبة (طلابها وأولياء أمورهم) لإشعارات المحتوى (تكليف جديد، درجة). من غير فحص صلاحية: الاستدعاء بعد فحص الوصول.
+export async function sectionRecipients(orgId: string, sectionId: string, to: "students" | "guardians" | "both", onlyStudentIds?: string[]) {
+  const sec = await prisma.section.findUnique({ where: { id: sectionId }, include: { components: { select: { id: true } } } });
+  if (!sec) return [];
+  const en = await prisma.enrollment.findMany({ where: { orgId, sectionId: { in: [sectionId, ...sec.components.map((c) => c.id)] }, status: "active", ...(onlyStudentIds ? { studentId: { in: onlyStudentIds } } : {}) }, select: { studentId: true } });
+  const students = [...new Set(en.map((e) => e.studentId))];
+  const ids = new Set<string>();
+  if (to !== "guardians") students.forEach((s) => ids.add(s));
+  if (to !== "students") (await prisma.guardianLink.findMany({ where: { studentId: { in: students } }, select: { guardianId: true } })).forEach((g) => ids.add(g.guardianId));
+  return (await prisma.user.findMany({ where: { orgId, id: { in: [...ids] }, status: "active" }, select: { id: true } })).map((u) => u.id);
+}

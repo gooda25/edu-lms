@@ -5,6 +5,8 @@ import { errorHandler, localeMw } from "./core/middleware";
 import { academicRouter } from "./routes/academic";
 import { adminRouter } from "./routes/admin";
 import { callbacksRouter } from "./routes/notificationCallbacks";
+import { coursesRouter } from "./routes/courses";
+import { filesRouter, uploadsRouter } from "./routes/files";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -21,12 +23,15 @@ export function createApp() {
   // الرفع بيقرا الـstream الخام، فبيتعدّى من الـjson parser
   // rawBody بيتحفظ عشان توقيع أوامر المالك بيتحسب على النص الأصلي
   app.use((req, res, next) =>
-    req.path === "/api/admin/files" || req.path.startsWith("/api/admin/import/") ? next() : express.json({ limit: "1mb", verify: (r, _s, buf) => { (r as express.Request).rawBody = buf.toString("utf8"); } })(req, res, next));
+    req.path === "/api/admin/files" || req.path.startsWith("/api/admin/import/") || /^\/api\/uploads\/[^/]+\/chunks\//.test(req.path) ? next() : express.json({ limit: "1mb", verify: (r, _s, buf) => { (r as express.Request).rawBody = buf.toString("utf8"); } })(req, res, next));
   app.use(cookieParser());
   app.get("/health", (_req, res) => res.json({ ok: true }));
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter);
   app.use("/api/notifications/callbacks", callbacksRouter); // إيصالات المزوّدين (بتوقيع المزوّد، من غير جلسة)
+  app.use("/api/courses", coursesRouter);
+  app.use("/api/uploads", uploadsRouter);
+  app.use("/api/files", filesRouter);
   app.use("/api/admin/academic", academicRouter);
   app.use("/api/admin/people", peopleRouter);
   app.use("/api/admin/import", importRouter);

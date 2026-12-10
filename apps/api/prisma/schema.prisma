@@ -83,6 +83,7 @@ model User {
   notifications    Notification[]
   notificationPrefs NotificationPreference[]
   pushDevices      PushDevice[]
+  submissions Submission[]
   enrollments      Enrollment[]
 
   @@unique([orgId, email])
@@ -209,6 +210,8 @@ model FileObject {
   sizeBytes Int
   sha256    String
   createdBy String?
+  filename  String? // الاسم الأصلي (بعد التنظيف) للتنزيل
+  purpose   String? // lesson | submission
   createdAt DateTime @default(now())
 
   org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -351,6 +354,8 @@ model Section {
   components  Section[]      @relation("components")
   staff       SectionStaff[]
   enrollments Enrollment[]
+  modules     CourseModule[]
+  assignments Assignment[]
 
   @@unique([courseId, termId, name])
   @@index([orgId, schoolId])
@@ -605,4 +610,127 @@ model PushDevice {
 
   @@index([userId])
   @@map("push_devices")
+}
+
+// ====== المرحلة 3: LMS الأساسي ======
+
+// وحدة (فصل) جوه مقرر الشعبة. المقرر = الشعبة (section).
+model CourseModule {
+  id          String    @id @default(uuid())
+  orgId       String
+  sectionId   String
+  title       String
+  position    Int       @default(0)
+  publishedAt DateTime? // null = مسودة، الطالب مبيشوفهاش
+  createdAt   DateTime  @default(now())
+
+  section Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([sectionId, position])
+  @@map("course_modules")
+}
+
+model Lesson {
+  id          String    @id @default(uuid())
+  orgId       String
+  sectionId   String
+  moduleId    String
+  title       String
+  kind        String // text | file | video | link
+  body        String? // نص الدرس (text)
+  url         String? // رابط خارجي (link) بيتفحص http/https
+  fileId      String? // ملف (file | video)
+  position    Int       @default(0)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  module   CourseModule     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  progress LessonProgress[]
+
+  @@index([moduleId, position])
+  @@index([sectionId])
+  @@map("lessons")
+}
+
+model LessonProgress {
+  lessonId    String
+  studentId   String
+  completedAt DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, studentId])
+  @@index([studentId])
+  @@map("lesson_progress")
+}
+
+// رفع على أجزاء (فيديو وملفات كبيرة): الـproxy بيقطع الطلب الطويل، فكل جزء 3 ميجا (LESSONS)
+model Upload {
+  id         String   @id @default(uuid())
+  orgId      String
+  schoolId   String
+  userId     String
+  sectionId  String?
+  purpose    String // lesson | submission
+  filename   String
+  sizeBytes  Int
+  chunkSize  Int
+  status     String   @default("open") // open | complete | aborted
+  fileId     String?
+  createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@map("uploads")
+}
+
+model Assignment {
+  id            String    @id @default(uuid())
+  orgId         String
+  sectionId     String
+  title         String
+  instructions  String?
+  dueAt         DateTime?
+  allowLate     Boolean   @default(true)
+  // نسبة الخصم على التسليم المتأخر من الدرجة (من 0 لـ100). القيمة بيحدّدها المعلم، مش افتراضي في الكود.
+  latePenaltyPercent Int   @default(0)
+  maxPoints     Decimal   @db.Decimal(8, 2)
+  submissionType String   @default("both") // text | file | both
+  allowResubmit Boolean   @default(false)
+  publishedAt   DateTime?
+  createdBy     String
+  createdAt     DateTime  @default(now())
+
+  section     Section      @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@index([sectionId, dueAt])
+  @@map("assignments")
+}
+
+// كل محاولة تسليم صف (إعادة التسليم بتضيف صف). الأحدث هو المعتمد.
+model Submission {
+  id           String    @id @default(uuid())
+  orgId        String
+  assignmentId String
+  studentId    String
+  attempt      Int       @default(1)
+  text         String?
+  fileIds      String[]  @default([])
+  submittedAt  DateTime  @default(now())
+  late         Boolean   @default(false)
+  // التصحيح
+  score        Decimal?  @db.Decimal(8, 2)
+  rawScore     Decimal?  @db.Decimal(8, 2) // قبل خصم التأخير
+  feedback     String?
+  gradedBy     String?
+  gradedAt     DateTime?
+  returnedAt   DateTime? // لما بتتسلّم للطالب (قبلها هو مبيشوفش الدرجة)
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId, attempt])
+  @@index([studentId])
+  @@map("submissions")
 }

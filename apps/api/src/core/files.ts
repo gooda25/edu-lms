@@ -5,15 +5,14 @@ import type { Request } from "express";
 import { t } from "@lms/shared";
 import { prisma } from "./db";
 import { HttpError } from "./middleware";
+import { sniffType } from "./sniff";
 
 const MAX_UPLOAD = 25 * 1024 * 1024; // الرفع الأكبر على أجزاء (مرحلة المحتوى)
 
-// المحتوى بيتفحص من أول بايتات الملف، مش من الـmimetype اللي العميل بعته
+// الرفع الصغير للإدارة: pdf وصور بس (الرفع الكبير والفيديو على أجزاء في uploads.ts)
 function sniff(buf: Buffer): string | null {
-  if (buf.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
-  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
-  return null;
+  const t = sniffType(buf);
+  return t && (t.family === "pdf" || t.family === "image") ? t.mime : null;
 }
 
 async function readBody(req: Request): Promise<Buffer> {
