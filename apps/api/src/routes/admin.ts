@@ -82,3 +82,22 @@ adminRouter.post("/files", requirePermission("file.upload"), wrap(async (req, re
 
 // مثال على ربط ميزة بترخيص، هيتوسّع بوحدات LMS
 adminRouter.get("/features/ping", requireFeature("lms.core"), (_req, res) => res.json({ ok: true }));
+
+// إعدادات المؤسسة (المنهج، مسؤول حماية البيانات، التقويم). لمدير المؤسسة بس.
+adminRouter.get("/org", requirePermission("org.manage"), wrap(async (req, res) => {
+  res.json(await prisma.organization.findUniqueOrThrow({ where: { id: req.user!.orgId }, select: { id: true, code: true, name: true, institutionType: true, country: true, timezone: true, calendar: true, weekendDays: true, curriculum: true, dpoName: true, dpoEmail: true, isDemo: true } }));
+}));
+adminRouter.put("/org", requirePermission("org.manage"), wrap(async (req, res) => {
+  if (req.user!.schoolId) throw new HttpError(403, t("مدير مؤسسة فقط", "Organization admin only", req.locale));
+  const b = z.object({
+    curriculum: z.enum(["egyptian_national", "igcse", "american", "ib", "british", "other"]).nullable().optional(),
+    calendar: z.enum(["gregorian", "hijri"]).optional(),
+    weekendDays: z.array(z.number().int().min(0).max(6)).max(3).optional(),
+    timezone: z.string().refine((z) => { try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }).optional(),
+    dpoName: z.string().min(2).max(120).nullable().optional(),
+    dpoEmail: z.string().email().nullable().optional(),
+  }).parse(req.body);
+  const o = await prisma.organization.update({ where: { id: req.user!.orgId }, data: b });
+  await audit(req, { action: "org.settings", targetType: "Organization", targetId: o.id, meta: b });
+  res.json({ ok: true });
+}));

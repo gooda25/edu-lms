@@ -11,6 +11,7 @@ export type AuthUser = {
   permissions: Set<string>;
   locale: "ar" | "en";
   mustChangePw: boolean;
+  kind: string;
 };
 
 declare module "express-serve-static-core" {
@@ -57,7 +58,7 @@ export async function authUser(req: Request, _res: Response, next: NextFunction)
     if (!u || u.status !== "active" || u.org.status !== "active")
       throw new HttpError(401, t("الحساب غير مفعّل", "Account disabled", req.locale));
     const permissions = new Set(u.roles.flatMap((r) => r.role.permissions));
-    req.user = { id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions, locale: u.locale as "ar" | "en", mustChangePw: u.mustChangePw };
+    req.user = { id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions, locale: u.locale as "ar" | "en", mustChangePw: u.mustChangePw, kind: u.kind };
     // كلمة المرور المؤقتة: مفيش غير تغييرها (ومعرفة الحالة) لحد ما تتغيّر
     const allowed = ["/api/auth/me", "/api/auth/change-password"];
     if (u.mustChangePw && !allowed.includes(req.originalUrl.split("?")[0]!))

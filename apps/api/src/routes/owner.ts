@@ -4,6 +4,7 @@ import { SYSTEM_ROLES, t } from "@lms/shared";
 import { audit } from "../core/audit";
 import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, OWNER_COOKIE, OWNER_SESSION_SEC } from "../core/config";
 import { prisma } from "../core/db";
+import { purgeDemo, seedDemo } from "../services/demo";
 import { authOwner, authOwnerSetup, HttpError } from "../core/middleware";
 import { checkTotp, hashPassword, newOrgCode, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
 
@@ -151,4 +152,20 @@ ownerRouter.post("/service-tokens/:id/revoke", wrap(async (req, res) => {
   await prisma.serviceToken.update({ where: { id: req.params.id }, data: { revokedAt: new Date() } });
   await audit(req, { action: "service_token.revoke", targetType: "ServiceToken", targetId: req.params.id });
   res.json({ ok: true });
+}));
+
+// الوضع التجريبي: مؤسسة isDemo بس. البيانات التجريبية بتتحط وبتتمسح من هنا من غير لمس بيانات حقيقية.
+ownerRouter.post("/orgs/:id/demo-data", wrap(async (req, res) => {
+  const org = await prisma.organization.findUnique({ where: { id: req.params.id }, include: { schools: { take: 1 } } });
+  if (!org?.isDemo || !org.schools[0]) throw new HttpError(400, t("المؤسسة ليست تجريبية", "Not a demo organization", req.locale));
+  const out = await seedDemo(org.id, org.schools[0].id);
+  await audit(req, { action: "demo.seed", orgId: org.id, targetType: "Organization", targetId: org.id });
+  res.status(201).json({ teachers: out.teachers, students: out.students });
+}));
+ownerRouter.delete("/orgs/:id/demo-data", wrap(async (req, res) => {
+  const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
+  if (!org?.isDemo) throw new HttpError(400, t("المؤسسة ليست تجريبية", "Not a demo organization", req.locale));
+  const out = await purgeDemo(org.id);
+  await audit(req, { action: "demo.purge", orgId: org.id, targetType: "Organization", targetId: org.id, meta: out });
+  res.json(out);
 }));

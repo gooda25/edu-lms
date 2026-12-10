@@ -20,13 +20,16 @@ model Organization {
   weekendDays     Int[]    @default([5, 6]) // 0=الأحد ... 6=السبت
   status          String   @default("active") // active | suspended
   isDemo          Boolean  @default(false)
+  curriculum      String? // egyptian_national | igcse | american | ib | british | other
+  dpoName         String? // مسؤول حماية البيانات
+  dpoEmail        String?
   createdAt       DateTime @default(now())
 
-  schools  School[]
-  users    User[]
-  roles    Role[]
-  license  License?
-  files    FileObject[]
+  schools School[]
+  users   User[]
+  roles   Role[]
+  license License?
+  files   FileObject[]
 }
 
 model School {
@@ -43,29 +46,42 @@ model School {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  orgId         String
+  id           String    @id @default(cuid())
+  orgId        String
   // null = مستخدم على مستوى المؤسسة كلها
-  schoolId      String?
-  email         String
-  name          String
-  passwordHash  String
-  status        String    @default("active") // active | suspended
-  locale        String    @default("ar")
-  totpSecret    String?
-  totpEnabled   Boolean   @default(false)
-  failedLogins  Int       @default(0)
-  lockedUntil   DateTime?
-  mustChangePw  Boolean   @default(false)
-  createdAt     DateTime  @default(now())
+  schoolId     String?
+  email        String
+  name         String
+  passwordHash String
+  status       String    @default("active") // active | suspended
+  locale       String    @default("ar")
+  totpSecret   String?
+  totpEnabled  Boolean   @default(false)
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  mustChangePw Boolean   @default(false)
+  // staff | teacher | student | guardian
+  kind         String    @default("staff")
+  phone        String?
+  // source=sms لما SMS يبقى صاحب السجل، وexternalId هو معرّفه هناك
+  source       String    @default("local")
+  externalId   String?
+  createdAt    DateTime  @default(now())
 
-  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  school   School?      @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  roles    UserRole[]
-  sessions RefreshToken[]
+  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  school      School?         @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  roles       UserRole[]
+  sessions    RefreshToken[]
+  student     StudentProfile?
+  guardianOf  GuardianLink[]  @relation("guardian")
+  guardians   GuardianLink[]  @relation("student")
+  staffIn     SectionStaff[]
+  enrollments Enrollment[]
 
   @@unique([orgId, email])
   @@index([schoolId])
+  @@index([orgId, kind])
+  @@index([orgId, externalId])
 }
 
 model Role {
@@ -86,8 +102,8 @@ model Role {
 model UserRole {
   userId String
   roleId String
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([userId, roleId])
 }
@@ -118,8 +134,8 @@ model PasswordReset {
 
 // ترخيص لكل مؤسسة: ميزات وحدود. القيم الافتراضية من PlatformSetting مش من الكود.
 model License {
-  orgId       String   @id
-  plan        String   @default("trial")
+  orgId       String    @id
+  plan        String    @default("trial")
   features    String[]
   maxStudents Int?
   storageMb   Int?
@@ -136,15 +152,15 @@ model PlatformSetting {
 
 // حساب مالك المنصة (Speed Tech)، منفصل عن مستخدمي المؤسسات
 model PlatformAdmin {
-  id           String @id @default(cuid())
-  email        String @unique
+  id           String    @id @default(cuid())
+  email        String    @unique
   name         String
   passwordHash String
   totpSecret   String?
-  totpEnabled  Boolean @default(false)
-  failedLogins Int @default(0)
+  totpEnabled  Boolean   @default(false)
+  failedLogins Int       @default(0)
   lockedUntil  DateTime?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
 }
 
 // سجل لا يتعدّل: الحذف والتعديل ممنوعين بـtrigger في الـmigration
@@ -187,7 +203,7 @@ model ServiceToken {
   id         String    @id @default(cuid())
   name       String
   tokenHash  String    @unique
-  scopes     String[]  // read | license | suspend
+  scopes     String[] // read | license | suspend
   allowedIps String[]  @default([])
   knownIps   String[]  @default([])
   expiresAt  DateTime
@@ -200,17 +216,212 @@ model ServiceToken {
 
 // أوامر المالك الموقّعة، idempotent بالمفتاح
 model OwnerCommand {
-  id         String   @id @default(cuid())
-  tokenId    String
-  key        String
-  action     String
-  tenantId   String
-  reason     String
-  status     Int
-  response   Json
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  tokenId   String
+  key       String
+  action    String
+  tenantId  String
+  reason    String
+  status    Int
+  response  Json
+  createdAt DateTime @default(now())
 
   token ServiceToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
 
   @@unique([tokenId, key])
+}
+
+// ====== المرحلة 1: الأشخاص والهيكل الأكاديمي ======
+
+model AcademicYear {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  startsOn  DateTime @db.Date
+  endsOn    DateTime @db.Date
+  isCurrent Boolean  @default(false)
+  terms     Term[]
+
+  @@unique([orgId, name])
+}
+
+model Term {
+  id       String   @id @default(cuid())
+  orgId    String
+  yearId   String
+  name     String
+  startsOn DateTime @db.Date
+  endsOn   DateTime @db.Date
+
+  year     AcademicYear @relation(fields: [yearId], references: [id], onDelete: Cascade)
+  sections Section[]
+
+  @@unique([yearId, name])
+  @@index([orgId])
+}
+
+// وحدة هرمية: مدرسة (مرحلة ثم صف) أو جامعة (كلية ثم قسم ثم برنامج ثم مستوى)
+model Unit {
+  id         String  @id @default(cuid())
+  orgId      String
+  schoolId   String
+  parentId   String?
+  kind       String // stage | grade | faculty | department | program | level
+  name       String
+  code       String?
+  sortOrder  Int     @default(0)
+  source     String  @default("local")
+  externalId String?
+
+  parent   Unit?            @relation("tree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Unit[]           @relation("tree")
+  courses  Course[]
+  sections Section[]
+  students StudentProfile[]
+
+  @@unique([schoolId, parentId, name])
+  @@index([orgId, schoolId])
+}
+
+// مقرر أو مادة (الكتالوج)
+model Course {
+  id          String  @id @default(cuid())
+  orgId       String
+  schoolId    String
+  unitId      String?
+  code        String
+  name        String
+  creditHours Int? // ساعات معتمدة (جامعة)
+  source      String  @default("local")
+  externalId  String?
+
+  unit     Unit?     @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  sections Section[]
+
+  @@unique([schoolId, code])
+  @@index([orgId, schoolId])
+}
+
+// شعبة: مقرر + ترم. المدرسة: شعبة لكل فصل ومادة. الجامعة: شعبة محاضرة وتحتها سكاشن (parentId)
+model Section {
+  id         String  @id @default(cuid())
+  orgId      String
+  schoolId   String
+  termId     String
+  courseId   String
+  unitId     String? // الفصل (للمدرسة) أو الدفعة
+  parentId   String?
+  kind       String  @default("class") // class | lecture | tutorial | lab
+  name       String
+  capacity   Int?
+  source     String  @default("local")
+  externalId String?
+
+  term        Term           @relation(fields: [termId], references: [id], onDelete: Cascade)
+  course      Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  unit        Unit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  parent      Section?       @relation("components", fields: [parentId], references: [id], onDelete: Cascade)
+  components  Section[]      @relation("components")
+  staff       SectionStaff[]
+  enrollments Enrollment[]
+
+  @@unique([courseId, termId, name])
+  @@index([orgId, schoolId])
+}
+
+model SectionStaff {
+  sectionId String
+  userId    String
+  role      String // teacher | lecturer | ta | coordinator
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([sectionId, userId, role])
+  @@index([userId])
+}
+
+model Enrollment {
+  id         String   @id @default(cuid())
+  orgId      String
+  schoolId   String
+  sectionId  String
+  studentId  String
+  status     String   @default("active") // active | dropped | completed
+  enrolledAt DateTime @default(now())
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  student User    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, studentId])
+  @@index([studentId])
+  @@index([orgId, schoolId])
+}
+
+model StudentProfile {
+  userId         String    @id
+  orgId          String
+  schoolId       String
+  studentNo      String
+  unitId         String?
+  status         String    @default("active") // active | graduated | transferred | withdrawn
+  gender         String?
+  birthDate      DateTime? @db.Date
+  // الرقم القومي مشفّر AES-256-GCM، والـhash لمطابقة بدون فك التشفير (ترحيل SMS لاحقًا)
+  nationalIdEnc  String?
+  nationalIdHash String?
+  createdAt      DateTime  @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unit Unit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, studentNo])
+  @@index([orgId, schoolId])
+  @@index([orgId, nationalIdHash])
+}
+
+// ولي الأمر ↔ الطالب كثير لكثير
+model GuardianLink {
+  guardianId String
+  studentId  String
+  relation   String   @default("parent") // father | mother | parent | other
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  guardian User @relation("guardian", fields: [guardianId], references: [id], onDelete: Cascade)
+  student  User @relation("student", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([guardianId, studentId])
+  @@index([studentId])
+}
+
+// موافقة ولي الأمر على معالجة بيانات الطفل (قانون 151/2020). النص القانوني بيتراجع مع محامي.
+model Consent {
+  id          String    @id @default(cuid())
+  orgId       String
+  guardianId  String
+  studentId   String
+  kind        String // data_processing | media | communications
+  version     String
+  grantedAt   DateTime  @default(now())
+  withdrawnAt DateTime?
+  ip          String?
+
+  @@index([orgId, studentId, kind])
+  @@index([guardianId])
+}
+
+// سجل عمليات الاستيراد (للمراجعة). الملف نفسه مش بيتخزن لأن فيه بيانات أطفال.
+model ImportBatch {
+  id        String   @id @default(cuid())
+  orgId     String
+  schoolId  String
+  kind      String
+  fileName  String
+  rowCount  Int
+  createdBy String
+  createdAt DateTime @default(now())
+  summary   Json?
+
+  @@index([orgId, schoolId])
 }
