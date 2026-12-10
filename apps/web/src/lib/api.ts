@@ -10,7 +10,7 @@ function toError(res: Response, data: any, locale: string) {
   return new ApiError(res.status, (locale === "en" ? e?.en : e?.ar) ?? e?.en ?? "error", e?.code ?? "error");
 }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; locale?: string; token?: string } = {}): Promise<T> {
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; locale?: string; token?: string; headers?: Record<string, string> } = {}): Promise<T> {
   const s = getSession();
   const token = opts.token ?? (s?.kind === "user" ? s.token : undefined);
   const res = await fetch("/api" + path, {
@@ -20,6 +20,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       "accept-language": opts.locale ?? "ar",
       "x-requested-with": "lms", // حماية CSRF للطلبات اللي بتعتمد على الكوكي
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers ?? {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });

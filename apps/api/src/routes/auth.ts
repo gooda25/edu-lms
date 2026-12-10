@@ -5,6 +5,8 @@ import { audit } from "../core/audit";
 import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, REFRESH_COOKIE, REFRESH_TTL_DAYS } from "../core/config";
 import { prisma } from "../core/db";
 import { authUser, HttpError, requireCsrfHeader } from "../core/middleware";
+import { nudge, notify } from "../services/notifications/engine";
+import { TEMPLATES } from "../services/notifications/templates";
 import { checkTotp, hashPassword, newTotpSecret, randomToken, sha256, signAccess, verifyPassword } from "../core/security";
 
 export const authRouter = Router();
@@ -103,6 +105,12 @@ authRouter.post("/forgot", wrap(async (req, res) => {
     const token = randomToken();
     await prisma.passwordReset.create({ data: { userId: u.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600e3) } });
     await audit(req, { action: "auth.reset_requested", orgId: u.orgId, actorId: u.id });
+    // الرابط بيوصل بالبريد عن طريق محرك الإشعارات (سجل تسليم وإعادة محاولة). رسائل الحساب مبتتأجلش ومبتتكتمش.
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: u.orgId }, select: { code: true } });
+    const link = `${process.env.APP_URL ?? "http://localhost:3000"}/reset-password?org=${org.code}&token=${token}`;
+    const msg = TEMPLATES["account.password_reset"].render({ link }, u.locale as "ar" | "en");
+    await notify({ orgId: u.orgId, recipients: [u.id], type: "account.password_reset", category: "account", title: msg.title, body: msg.body, inApp: false, channels: ["email"] });
+    nudge();
     if (process.env.NODE_ENV === "test") devToken = token;
   }
   res.json({ ok: true, ...(devToken ? { devToken } : {}) });

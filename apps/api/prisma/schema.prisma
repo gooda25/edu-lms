@@ -46,7 +46,6 @@ model School {
   files FileObject[]
 
   @@index([orgId])
-
   @@map("schools")
 }
 
@@ -73,21 +72,23 @@ model User {
   externalId   String?
   createdAt    DateTime  @default(now())
 
-  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  school      School?         @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  roles       UserRole[]
-  sessions    RefreshToken[]
-  student     StudentProfile?
-  guardianOf  GuardianLink[]  @relation("guardian")
-  guardians   GuardianLink[]  @relation("student")
-  staffIn     SectionStaff[]
-  enrollments Enrollment[]
+  org              Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  school           School?                 @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  roles            UserRole[]
+  sessions         RefreshToken[]
+  student          StudentProfile?
+  guardianOf       GuardianLink[]          @relation("guardian")
+  guardians        GuardianLink[]          @relation("student")
+  staffIn          SectionStaff[]
+  notifications    Notification[]
+  notificationPref NotificationPreference?
+  pushDevices      PushDevice[]
+  enrollments      Enrollment[]
 
   @@unique([orgId, email])
   @@index([schoolId])
   @@index([orgId, kind])
   @@index([orgId, externalId])
-
   @@map("users")
 }
 
@@ -104,7 +105,6 @@ model Role {
   users UserRole[]
 
   @@unique([orgId, key])
-
   @@map("roles")
 }
 
@@ -115,7 +115,6 @@ model UserRole {
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([userId, roleId])
-
   @@map("user_roles")
 }
 
@@ -130,7 +129,6 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-
   @@map("refresh_tokens")
 }
 
@@ -143,7 +141,6 @@ model PasswordReset {
   createdAt DateTime  @default(now())
 
   @@index([userId])
-
   @@map("password_resets")
 }
 
@@ -200,7 +197,6 @@ model AuditLog {
 
   @@index([orgId, at])
   @@index([targetType, targetId])
-
   @@map("audit_logs")
 }
 
@@ -219,7 +215,6 @@ model FileObject {
   school School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   @@index([orgId, schoolId])
-
   @@map("file_objects")
 }
 
@@ -256,7 +251,6 @@ model OwnerCommand {
   token ServiceToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
 
   @@unique([tokenId, key])
-
   @@map("owner_commands")
 }
 
@@ -272,7 +266,6 @@ model AcademicYear {
   terms     Term[]
 
   @@unique([orgId, name])
-
   @@map("academic_years")
 }
 
@@ -289,7 +282,6 @@ model Term {
 
   @@unique([yearId, name])
   @@index([orgId])
-
   @@map("terms")
 }
 
@@ -314,7 +306,6 @@ model Unit {
 
   @@unique([schoolId, parentId, name])
   @@index([orgId, schoolId])
-
   @@map("units")
 }
 
@@ -335,7 +326,6 @@ model Course {
 
   @@unique([schoolId, code])
   @@index([orgId, schoolId])
-
   @@map("courses")
 }
 
@@ -364,7 +354,6 @@ model Section {
 
   @@unique([courseId, termId, name])
   @@index([orgId, schoolId])
-
   @@map("sections")
 }
 
@@ -378,7 +367,6 @@ model SectionStaff {
 
   @@id([sectionId, userId, role])
   @@index([userId])
-
   @@map("section_staff")
 }
 
@@ -397,7 +385,6 @@ model Enrollment {
   @@unique([sectionId, studentId])
   @@index([studentId])
   @@index([orgId, schoolId])
-
   @@map("enrollments")
 }
 
@@ -421,7 +408,6 @@ model StudentProfile {
   @@unique([orgId, studentNo])
   @@index([orgId, schoolId])
   @@index([orgId, nationalIdHash])
-
   @@map("student_profiles")
 }
 
@@ -438,7 +424,6 @@ model GuardianLink {
 
   @@id([guardianId, studentId])
   @@index([studentId])
-
   @@map("guardian_links")
 }
 
@@ -456,7 +441,6 @@ model Consent {
 
   @@index([orgId, studentId, kind])
   @@index([guardianId])
-
   @@map("consents")
 }
 
@@ -473,7 +457,6 @@ model ImportBatch {
   summary   Json?
 
   @@index([orgId, schoolId])
-
   @@map("import_batches")
 }
 
@@ -494,4 +477,128 @@ model ProductLink {
   @@unique([organizationId, product, schoolId])
   @@index([organizationId, product])
   @@map("product_links")
+}
+
+// ====== المرحلة 2: الإشعارات الموثوقة ======
+
+// دفعة إرسال (إعلان لفصل أو مدرسة). idempotencyKey بيمنع إرسال نفس الدفعة مرتين لو الطلب اتكرر.
+model NotificationBatch {
+  id             String   @id @default(uuid())
+  orgId          String
+  schoolId       String?
+  type           String
+  category       String // account | academic | announcement
+  title          String
+  body           String
+  createdBy      String?
+  idempotencyKey String?
+  audience       Json?
+  recipientCount Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  notifications Notification[]
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, createdAt])
+  @@map("notification_batches")
+}
+
+// رسالة لمستلم واحد. channels = خطة القنوات بالترتيب (الأولى أساسية والباقي بدائل لو فشلت).
+model Notification {
+  id          String    @id @default(uuid())
+  orgId       String
+  batchId     String?
+  recipientId String
+  type        String
+  category    String
+  title       String
+  body        String
+  data        Json?
+  locale      String    @default("ar")
+  channels    String[]
+  createdAt   DateTime  @default(now())
+  readAt      DateTime?
+
+  batch      NotificationBatch?     @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  recipient  User                   @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@unique([batchId, recipientId])
+  @@index([recipientId, createdAt])
+  @@index([orgId, createdAt])
+  @@map("notifications")
+}
+
+// تسليم قناة واحدة. الحالات: queued, sending, sent (المزوّد قبل الرسالة), delivered (المزوّد أكّد الوصول),
+// read (فتحها المستلم، للقنوات اللي بتدعم)، failed, bounced, skipped (مفيش عنوان أو الموافقة ناقصة).
+model NotificationDelivery {
+  id                String    @id @default(uuid())
+  notificationId    String
+  orgId             String
+  channel           String // in_app | push | email | sms | whatsapp
+  status            String    @default("queued")
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime?
+  claimedAt         DateTime?
+  lastError         String?
+  provider          String?
+  providerMessageId String?
+  createdAt         DateTime  @default(now())
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  failedAt          DateTime?
+
+  notification Notification                @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  events       NotificationDeliveryEvent[]
+
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@index([provider, providerMessageId])
+  @@index([orgId, createdAt])
+  @@map("notification_deliveries")
+}
+
+// سجل كل محاولة وكل تغيير حالة. لا يتعدّل ولا يتمسح (trigger في الـmigration).
+model NotificationDeliveryEvent {
+  id         String   @id @default(uuid())
+  deliveryId String
+  at         DateTime @default(now())
+  status     String
+  detail     Json?
+
+  delivery NotificationDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, at])
+  @@map("notification_delivery_events")
+}
+
+model NotificationPreference {
+  userId          String   @id
+  orgId           String
+  // ترتيب القنوات الخارجية المفضلة. فاضي = الافتراضي من إعدادات المنصة.
+  channels        String[] @default([])
+  quietStart      String? // HH:MM بتوقيت المؤسسة
+  quietEnd        String?
+  mutedCategories String[] @default([])
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model PushDevice {
+  id         String   @id @default(uuid())
+  userId     String
+  orgId      String
+  token      String   @unique
+  platform   String // ios | android | web
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_devices")
 }

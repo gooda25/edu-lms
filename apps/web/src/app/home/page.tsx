@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { useUserSession } from "@/lib/useUserSession";
 
-type Kid = { id: string; name: string; relation: string; consentRequired: boolean; unit: string | null };
+type Kid = { id: string; name: string; relation: string; consentRequired: boolean; communicationsConsent: boolean; unit: string | null };
 type KidDetail = { id: string; name: string; studentNo: string; unit: string | null; sections: { id: string; name: string; course: string; term: string; staff: { name: string; role: string }[] }[] };
 
 // بوابة ولي الأمر والطالب: ولي الأمر بيشوف أبناءه بعد الموافقة، والطالب بيشوف نفسه
@@ -27,9 +27,9 @@ export default function Home() {
   useEffect(() => { if (ready) void load(); }, [ready, load]);
   if (!ready || !me) return null;
 
-  async function consent(id: string, granted: boolean) {
+  async function consent(id: string, granted: boolean, kind = "data_processing") {
     setErr(null);
-    try { await api(`/me/children/${id}/consent`, { body: { kind: "data_processing", granted }, locale }); setDetail(null); await load(); } catch (x: any) { setErr(x.message); }
+    try { await api(`/me/children/${id}/consent`, { body: { kind, granted }, locale }); setDetail(null); await load(); } catch (x: any) { setErr(x.message); }
   }
   async function open(id: string) { setErr(null); try { setDetail(await api(`/me/children/${id}`, { locale })); } catch (x: any) { setErr(x.message); } }
   const roleLabel = (r: string) => ({ teacher: t("معلم", "Teacher"), lecturer: t("محاضر", "Lecturer"), ta: t("معيد", "TA"), coordinator: t("منسق", "Coordinator") } as Record<string, string>)[r] ?? r;
@@ -50,6 +50,10 @@ export default function Home() {
                 <button onClick={() => open(k.id)}>{t("عرض التفاصيل", "View details")}</button>
                 <button className="danger" onClick={() => consent(k.id, false)}>{t("سحب الموافقة", "Withdraw consent")}</button>
               </div>)}
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={k.communicationsConsent} onChange={(e) => consent(k.id, e.target.checked, "communications")} />
+              {t("أوافق على استلام الرسائل خارج التطبيق (بريد، رسائل نصية، واتساب)", "I agree to receive messages outside the app (email, SMS, WhatsApp)")}
+            </label>
             {detail?.id === k.id && (
               <div style={{ marginTop: 12 }}>
                 <p>{t("الصف", "Grade")}: {detail.unit ?? "-"}</p>

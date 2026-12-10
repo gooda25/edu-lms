@@ -15,11 +15,14 @@ const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: a
 meRouter.get("/children", wrap(async (req, res) => {
   if (req.user.kind !== "guardian") throw new HttpError(403, "guardians_only", "لأولياء الأمور فقط", "Guardians only");
   const links = await prisma.guardianLink.findMany({ where: { guardianId: req.user.id }, include: { student: { include: { student: { include: { unit: true } } } } } });
-  const consents = await prisma.consent.findMany({ where: { guardianId: req.user.id, kind: "data_processing", withdrawnAt: null } });
-  const granted = new Set(consents.map((c) => c.studentId));
+  const consents = await prisma.consent.findMany({ where: { guardianId: req.user.id, kind: { in: ["data_processing", "communications"] }, withdrawnAt: null } });
+  const granted = new Set(consents.filter((c) => c.kind === "data_processing").map((c) => c.studentId));
+  const comms = new Set(consents.filter((c) => c.kind === "communications").map((c) => c.studentId));
   res.json(listOf(links.map((l) => ({
     id: l.studentId, name: l.student.name, relation: l.relation,
     consentRequired: !granted.has(l.studentId),
+    // الموافقة على استقبال الرسائل خارج التطبيق (بريد، رسائل نصية، واتساب)
+    communicationsConsent: comms.has(l.studentId),
     // قبل الموافقة: الاسم بس
     unit: granted.has(l.studentId) ? l.student.student?.unit?.name ?? null : null,
   }))));

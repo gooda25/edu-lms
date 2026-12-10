@@ -6,6 +6,7 @@ import { academicRouter } from "./routes/academic";
 import { adminRouter } from "./routes/admin";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
+import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
 import { peopleRouter } from "./routes/people";
 import { authRouter } from "./routes/auth";
 import { ownerRouter } from "./routes/owner";
@@ -27,6 +28,8 @@ export function createApp() {
   app.use("/api/admin/academic", academicRouter);
   app.use("/api/admin/people", peopleRouter);
   app.use("/api/admin/import", importRouter);
+  app.use("/api/admin/notifications", adminNotificationsRouter);
+  app.use("/api/me", myNotificationsRouter);
   app.use("/api/me", meRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/owner/panel", ownerRouter); // لوحة المالك (جلسة مالك + 2FA إجباري)

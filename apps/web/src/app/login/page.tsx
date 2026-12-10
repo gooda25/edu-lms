@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { HelpTip, Msg, TopBar } from "@/components";
@@ -38,7 +39,7 @@ export default function Login() {
           <label htmlFor="otp">{t("رمز التحقق (إن وجد)", "2FA code (if enabled)")}</label>
           <input id="otp" inputMode="numeric" value={f.totp} onChange={(e) => setF({ ...f, totp: e.target.value })} autoComplete="one-time-code" />
           <Msg err={err} />
-          <p><button className="primary" disabled={busy}>{t("دخول", "Sign in")}</button></p>
+          <p><button className="primary" disabled={busy}>{t("دخول", "Sign in")}</button> <Link href="/forgot-password">{t("نسيت كلمة المرور؟", "Forgot password?")}</Link></p>
         </form>
       </main>
     </>

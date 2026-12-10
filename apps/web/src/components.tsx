@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePrefs } from "@/lib/prefs";
 import { api } from "@/lib/api";
 import { getSession, setSession } from "@/lib/session";
@@ -10,11 +10,21 @@ import { useSession } from "@/lib/useSession";
 export function TopBar({ title }: { title: string }) {
   const { locale, setLocale, theme, setTheme, t } = usePrefs();
   const session = useSession();
+  const [unread, setUnread] = useState(0);
+  // عدّاد الرسائل غير المقروءة (للمستخدم بس): تحديث كل دقيقة
+  useEffect(() => {
+    if (session?.kind !== "user") return;
+    let on = true;
+    const tick = () => api("/me/notifications?take=1&unread=1", { locale }).then((r) => on && setUnread(r.unread)).catch(() => {});
+    tick(); const id = setInterval(tick, 60000);
+    return () => { on = false; clearInterval(id); };
+  }, [session, locale]);
   return (
     <header className="topbar">
       <span className="badge">LMS</span>
       <strong>{title}</strong>
       <span className="spacer" />
+      {session?.kind === "user" && <Link href="/notifications"><button aria-label={t("الإشعارات", "Notifications")}>🔔{unread > 0 ? ` ${unread}` : ""}</button></Link>}
       <button onClick={() => setLocale(locale === "ar" ? "en" : "ar")} aria-label={t("تبديل اللغة", "Switch language")}>{locale === "ar" ? "EN" : "عربي"}</button>
       <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={t("تبديل المظهر", "Switch theme")}>{theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")}</button>
       {session && <button onClick={async () => {
@@ -46,6 +56,7 @@ const NAV: [string, string, string, string][] = [
   ["/admin", "الإدارة", "Admin", "user.view"],
   ["/admin/students", "الطلاب", "Students", "student.view"],
   ["/admin/academic", "الهيكل الأكاديمي", "Academic", "academic.view"],
+  ["/admin/notifications", "الإشعارات", "Notifications", "notification.view"],
   ["/admin/import", "الاستيراد", "Import", "student.import"],
   ["/admin/settings", "إعدادات المؤسسة", "Settings", "org.manage"],
 ];
