@@ -1,0 +1,121 @@
+import { Router } from "express";
+import { z } from "zod";
+import { t } from "@lms/shared";
+import { audit } from "../core/audit";
+import { LOCK_MINUTES, MAX_FAILED_LOGINS, REFRESH_TTL_DAYS } from "../core/config";
+import { prisma } from "../core/db";
+import { authUser, HttpError } from "../core/middleware";
+import { checkTotp, hashPassword, newTotpSecret, randomToken, sha256, signAccess, verifyPassword } from "../core/security";
+
+export const authRouter = Router();
+const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
+
+async function issueTokens(userId: string) {
+  const refresh = randomToken();
+  await prisma.refreshToken.create({
+    data: { userId, tokenHash: sha256(refresh), expiresAt: new Date(Date.now() + REFRESH_TTL_DAYS * 864e5) },
+  });
+  return { accessToken: signAccess({ sub: userId, kind: "user" }), refreshToken: refresh };
+}
+
+const loginBody = z.object({ orgId: z.string(), email: z.string().email(), password: z.string().min(1), totp: z.string().optional() });
+
+authRouter.post("/login", wrap(async (req, res) => {
+  const b = loginBody.parse(req.body);
+  const bad = new HttpError(401, t("بيانات الدخول غير صحيحة", "Invalid credentials", req.locale));
+  const u = await prisma.user.findUnique({
+    where: { orgId_email: { orgId: b.orgId, email: b.email.toLowerCase() } },
+    select: { id: true, orgId: true, status: true, passwordHash: true, totpSecret: true, totpEnabled: true, failedLogins: true, lockedUntil: true },
+  });
+  if (!u || u.status !== "active") throw bad;
+  if (u.lockedUntil && u.lockedUntil > new Date())
+    throw new HttpError(429, t("الحساب مقفل مؤقتًا، حاول لاحقًا", "Account temporarily locked", req.locale));
+  const ok = await verifyPassword(u.passwordHash, b.password);
+  if (!ok) {
+    const failed = u.failedLogins + 1;
+    // القفل في قاعدة البيانات مش الذاكرة عشان ما يتصفّرش مع النشر
+    await prisma.user.update({
+      where: { id: u.id },
+      data: failed >= MAX_FAILED_LOGINS
+        ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000) }
+        : { failedLogins: failed },
+    });
+    await audit(req, { action: "auth.login_failed", orgId: u.orgId, actorId: u.id });
+    throw bad;
+  }
+  if (u.totpEnabled && !(b.totp && u.totpSecret && checkTotp(u.totpSecret, b.totp)))
+    throw new HttpError(401, t("رمز التحقق مطلوب أو غير صحيح", "2FA code required or invalid", req.locale));
+  await prisma.user.update({ where: { id: u.id }, data: { failedLogins: 0, lockedUntil: null } });
+  await audit(req, { action: "auth.login", orgId: u.orgId, actorId: u.id });
+  res.json(await issueTokens(u.id));
+}));
+
+// تجديد مع تدوير: القديم يتلغي، ولو اتستخدم مرتين نلغي كل جلسات المستخدم (سرقة محتملة)
+authRouter.post("/refresh", wrap(async (req, res) => {
+  const { refreshToken } = z.object({ refreshToken: z.string() }).parse(req.body);
+  const row = await prisma.refreshToken.findUnique({ where: { tokenHash: sha256(refreshToken) } });
+  const bad = new HttpError(401, t("جلسة غير صالحة", "Invalid session", req.locale));
+  if (!row) throw bad;
+  if (row.revokedAt) {
+    await prisma.refreshToken.updateMany({ where: { userId: row.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    throw bad;
+  }
+  if (row.expiresAt < new Date()) throw bad;
+  const claimed = await prisma.refreshToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: new Date() } });
+  if (claimed.count !== 1) throw bad;
+  res.json(await issueTokens(row.userId));
+}));
+
+authRouter.post("/logout", wrap(async (req, res) => {
+  const { refreshToken } = z.object({ refreshToken: z.string() }).parse(req.body);
+  await prisma.refreshToken.updateMany({ where: { tokenHash: sha256(refreshToken), revokedAt: null }, data: { revokedAt: new Date() } });
+  res.json({ ok: true });
+}));
+
+// نفس الرد دايمًا عشان ما نكشفش مين عنده حساب. التسليم بالبريد بيتوصّل في مرحلة الإشعارات.
+authRouter.post("/forgot", wrap(async (req, res) => {
+  const b = z.object({ orgId: z.string(), email: z.string().email() }).parse(req.body);
+  const u = await prisma.user.findUnique({ where: { orgId_email: { orgId: b.orgId, email: b.email.toLowerCase() } } });
+  let devToken: string | undefined;
+  if (u && u.status === "active") {
+    const token = randomToken();
+    await prisma.passwordReset.create({ data: { userId: u.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600e3) } });
+    await audit(req, { action: "auth.reset_requested", orgId: u.orgId, actorId: u.id });
+    if (process.env.NODE_ENV === "test") devToken = token;
+  }
+  res.json({ ok: true, ...(devToken ? { devToken } : {}) });
+}));
+
+authRouter.post("/reset", wrap(async (req, res) => {
+  const b = z.object({ token: z.string(), password: z.string().min(10) }).parse(req.body);
+  const row = await prisma.passwordReset.findUnique({ where: { tokenHash: sha256(b.token) } });
+  if (!row || row.usedAt || row.expiresAt < new Date())
+    throw new HttpError(400, t("الرابط غير صالح أو منتهي", "Link invalid or expired", req.locale));
+  const claimed = await prisma.passwordReset.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+  if (claimed.count !== 1) throw new HttpError(400, t("الرابط غير صالح أو منتهي", "Link invalid or expired", req.locale));
+  await prisma.user.update({ where: { id: row.userId }, data: { passwordHash: await hashPassword(b.password), mustChangePw: false, failedLogins: 0, lockedUntil: null } });
+  await prisma.refreshToken.updateMany({ where: { userId: row.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  await audit(req, { action: "auth.password_reset", actorId: row.userId });
+  res.json({ ok: true });
+}));
+
+authRouter.post("/2fa/setup", authUser, wrap(async (req, res) => {
+  const secret = newTotpSecret();
+  await prisma.user.update({ where: { id: req.user!.id }, data: { totpSecret: secret, totpEnabled: false } });
+  res.json({ secret, otpauth: `otpauth://totp/LMS:${req.user!.id}?secret=${secret}&issuer=LMS` });
+}));
+
+authRouter.post("/2fa/enable", authUser, wrap(async (req, res) => {
+  const { code } = z.object({ code: z.string() }).parse(req.body);
+  const u = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, totpSecret: true } });
+  if (!u?.totpSecret || !checkTotp(u.totpSecret, code))
+    throw new HttpError(400, t("الرمز غير صحيح", "Invalid code", req.locale));
+  await prisma.user.update({ where: { id: u.id }, data: { totpEnabled: true } });
+  await audit(req, { action: "auth.2fa_enabled" });
+  res.json({ ok: true });
+}));
+
+authRouter.get("/me", authUser, (req, res) => {
+  const u = req.user!;
+  res.json({ id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions: [...u.permissions], locale: u.locale });
+});

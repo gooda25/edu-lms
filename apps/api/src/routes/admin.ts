@@ -1,0 +1,84 @@
+import { Router } from "express";
+import { z } from "zod";
+import { t } from "@lms/shared";
+import { audit } from "../core/audit";
+import { prisma } from "../core/db";
+import { authUser, canManageAccount, HttpError, requireFeature, requirePermission, resolveSchoolId, scopeSchoolIds } from "../core/middleware";
+import { hashPassword, randomToken } from "../core/security";
+import { saveUpload } from "../core/files";
+
+export const adminRouter = Router();
+adminRouter.use(authUser);
+const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
+
+adminRouter.get("/schools", requirePermission("school.manage"), wrap(async (req, res) => {
+  const ids = await scopeSchoolIds(req);
+  res.json(await prisma.school.findMany({ where: { id: { in: ids } } }));
+}));
+
+adminRouter.post("/schools", requirePermission("school.manage"), wrap(async (req, res) => {
+  if (req.user!.schoolId) throw new HttpError(403, t("مدير مؤسسة فقط", "Organization admin only", req.locale));
+  const b = z.object({ name: z.string().min(2) }).parse(req.body);
+  const s = await prisma.school.create({ data: { name: b.name, orgId: req.user!.orgId } });
+  await audit(req, { action: "school.create", schoolId: s.id, targetType: "School", targetId: s.id });
+  res.status(201).json(s);
+}));
+
+adminRouter.get("/users", requirePermission("user.read"), wrap(async (req, res) => {
+  const ids = await scopeSchoolIds(req);
+  const where = req.user!.schoolId
+    ? { orgId: req.user!.orgId, schoolId: { in: ids } }
+    : { orgId: req.user!.orgId, OR: [{ schoolId: { in: ids } }, { schoolId: null }] };
+  const q = req.query.schoolId as string | undefined;
+  if (q && !ids.includes(q)) throw new HttpError(403, t("خارج نطاقك", "Out of scope", req.locale));
+  const users = await prisma.user.findMany({ where: q ? { orgId: req.user!.orgId, schoolId: q } : where });
+  res.json(users);
+}));
+
+const createUser = z.object({
+  email: z.string().email(), name: z.string().min(2), schoolId: z.string().nullable().optional(),
+  roleKey: z.string(), locale: z.enum(["ar", "en"]).optional(),
+});
+
+// بترجّع كلمة مرور عشوائية مرة واحدة بس
+adminRouter.post("/users", requirePermission("user.manage"), wrap(async (req, res) => {
+  const b = createUser.parse(req.body);
+  const me = req.user!;
+  // مدير الفرع مينفعش ينشئ مستخدم مؤسسة أو في فرع تاني
+  const schoolId = me.schoolId ? await resolveSchoolId(req, b.schoolId ?? me.schoolId) : b.schoolId ? await resolveSchoolId(req, b.schoolId) : null;
+  const role = await prisma.role.findFirst({ where: { key: b.roleKey, OR: [{ orgId: me.orgId }, { orgId: null }] } });
+  if (!role) throw new HttpError(400, t("دور غير موجود", "Unknown role", req.locale));
+  // ممنوع تدّي دور فيه صلاحيات مش عندك (منع تصعيد الصلاحيات)
+  if (role.permissions.some((p) => !me.permissions.has(p)))
+    throw new HttpError(403, t("لا يمكنك منح صلاحيات أعلى من صلاحياتك", "Cannot grant permissions you lack", req.locale));
+  const password = randomToken().slice(0, 14);
+  const u = await prisma.user.create({
+    data: { orgId: me.orgId, schoolId, email: b.email.toLowerCase(), name: b.name, locale: b.locale ?? "ar", passwordHash: await hashPassword(password), mustChangePw: true, roles: { create: { roleId: role.id } } },
+  });
+  await audit(req, { action: "user.create", schoolId, targetType: "User", targetId: u.id });
+  res.status(201).json({ user: u, initialPassword: password });
+}));
+
+adminRouter.post("/users/:id/suspend", requirePermission("user.manage"), wrap(async (req, res) => {
+  if (!(await canManageAccount(req, req.params.id))) throw new HttpError(403, t("غير مسموح", "Forbidden", req.locale));
+  await prisma.user.update({ where: { id: req.params.id }, data: { status: "suspended" } });
+  await prisma.refreshToken.updateMany({ where: { userId: req.params.id, revokedAt: null }, data: { revokedAt: new Date() } });
+  await audit(req, { action: "user.suspend", targetType: "User", targetId: req.params.id });
+  res.json({ ok: true });
+}));
+
+adminRouter.get("/audit", requirePermission("audit.read"), wrap(async (req, res) => {
+  const ids = await scopeSchoolIds(req);
+  const where = req.user!.schoolId ? { orgId: req.user!.orgId, schoolId: { in: ids } } : { orgId: req.user!.orgId };
+  res.json(await prisma.auditLog.findMany({ where, orderBy: { at: "desc" }, take: 200 }));
+}));
+
+adminRouter.post("/files", requirePermission("file.upload"), wrap(async (req, res) => {
+  const schoolId = await resolveSchoolId(req, req.query.schoolId as string | undefined);
+  const f = await saveUpload(req, schoolId);
+  await audit(req, { action: "file.upload", schoolId, targetType: "FileObject", targetId: f.id });
+  res.status(201).json(f);
+}));
+
+// مثال على ربط ميزة بترخيص، هيتوسّع بوحدات LMS
+adminRouter.get("/features/ping", requireFeature("lms.core"), (_req, res) => res.json({ ok: true }));

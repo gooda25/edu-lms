@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// مؤسسة = العميل (مدرسة أو جامعة أو مجموعة). الفرع/الحرم = School.
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  institutionType String   @default("school") // school | university | institute
+  country         String   @default("EG")
+  timezone        String   @default("Africa/Cairo")
+  calendar        String   @default("gregorian") // gregorian | hijri
+  weekendDays     Int[]    @default([5, 6]) // 0=الأحد ... 6=السبت
+  status          String   @default("active") // active | suspended
+  isDemo          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  schools  School[]
+  users    User[]
+  roles    Role[]
+  license  License?
+  files    FileObject[]
+}
+
+model School {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  createdAt DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  users User[]
+  files FileObject[]
+
+  @@index([orgId])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  orgId         String
+  // null = مستخدم على مستوى المؤسسة كلها
+  schoolId      String?
+  email         String
+  name          String
+  passwordHash  String
+  status        String    @default("active") // active | suspended
+  locale        String    @default("ar")
+  totpSecret    String?
+  totpEnabled   Boolean   @default(false)
+  failedLogins  Int       @default(0)
+  lockedUntil   DateTime?
+  mustChangePw  Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  school   School?      @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  roles    UserRole[]
+  sessions RefreshToken[]
+
+  @@unique([orgId, email])
+  @@index([schoolId])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  // null = دور نظام عام
+  orgId       String?
+  key         String
+  name        String
+  permissions String[]
+  isSystem    Boolean  @default(false)
+
+  org   Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  users UserRole[]
+
+  @@unique([orgId, key])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// ترخيص لكل مؤسسة: ميزات وحدود. القيم الافتراضية من PlatformSetting مش من الكود.
+model License {
+  orgId       String   @id
+  plan        String   @default("trial")
+  features    String[]
+  maxStudents Int?
+  storageMb   Int?
+  expiresAt   DateTime?
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// حساب مالك المنصة (Speed Tech)، منفصل عن مستخدمي المؤسسات
+model PlatformAdmin {
+  id           String @id @default(cuid())
+  email        String @unique
+  name         String
+  passwordHash String
+  totpSecret   String?
+  totpEnabled  Boolean @default(false)
+  failedLogins Int @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime @default(now())
+}
+
+// سجل لا يتعدّل: الحذف والتعديل ممنوعين بـtrigger في الـmigration
+model AuditLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  orgId      String?
+  schoolId   String?
+  actorId    String?
+  actorType  String   @default("user") // user | owner | system
+  action     String
+  targetType String?
+  targetId   String?
+  meta       Json?
+  ip         String?
+
+  @@index([orgId, at])
+  @@index([targetType, targetId])
+}
+
+model FileObject {
+  id        String   @id @default(cuid())
+  orgId     String
+  schoolId  String
+  path      String
+  mime      String
+  sizeBytes Int
+  sha256    String
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  school School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, schoolId])
+}
