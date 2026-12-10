@@ -108,7 +108,7 @@ describe("الإرسال والتسليم", () => {
     const w = await world();
     const dad = w.users["dad@x.test"]!;
     await prisma.user.update({ where: { id: dad.id }, data: { phone: "01012345678" } });
-    await prisma.notificationPreference.create({ data: { userId: dad.id, orgId: w.o.orgId, channels: ["email", "sms"] } });
+    await prisma.notificationPreference.create({ data: { recipientId: dad.id, orgId: w.o.orgId, channels: ["email", "sms"] } });
     // الفشل مربوط بالعنوان مش بترتيب الاستدعاء (المعالجة بالتوازي)
     const email = new Mock("email", (i) => (i.to[0] === "dad@x.test" ? { ok: false, permanent: true, error: "mailbox_not_found" } : { ok: true, providerMessageId: `email-${i.deliveryId}` }));
     setProvider("email", email);
@@ -147,7 +147,7 @@ describe("الإرسال والتسليم", () => {
     const w = await world();
     const dad = w.users["dad@x.test"]!;
     await prisma.user.update({ where: { id: dad.id }, data: { phone: "01012345678" } });
-    await prisma.notificationPreference.create({ data: { userId: dad.id, orgId: w.o.orgId, channels: ["email", "sms"] } });
+    await prisma.notificationPreference.create({ data: { recipientId: dad.id, orgId: w.o.orgId, channels: ["email", "sms"] } });
     mock("email"); mock("sms");
     await broadcast(w.o.token, { title: "إعلان", body: "نص الإعلان", to: "guardians", sectionIds: [w.sections["4/A"]!] });
     await processDue({ now: T0 });
@@ -210,9 +210,9 @@ describe("الموافقة والتفضيلات وساعات الهدوء", () =
     const w = await world();
     const email = mock("email");
     const dad = w.users["dad@x.test"]!, p3 = w.users["p3@x.test"]!;
-    await prisma.notificationPreference.create({ data: { userId: dad.id, orgId: w.o.orgId, mutedCategories: ["announcement"] } });
+    await prisma.notificationPreference.create({ data: { recipientId: dad.id, orgId: w.o.orgId, mutedCategories: ["announcement"] } });
     // الهدوء 22:00 إلى 07:00 بتوقيت القاهرة. الإرسال 23:30 القاهرة = 21:30 UTC
-    await prisma.notificationPreference.create({ data: { userId: p3.id, orgId: w.o.orgId, quietStart: "22:00", quietEnd: "07:00" } });
+    await prisma.notificationPreference.create({ data: { recipientId: p3.id, orgId: w.o.orgId, quietStart: "22:00", quietEnd: "07:00" } });
     const night = new Date("2026-12-10T21:30:00.000Z");
     await notify({ orgId: w.o.orgId, recipients: [dad.id, p3.id], type: "announcement.sent", category: "announcement", title: "إعلان", body: "نص الإعلان", now: night });
     expect((await deliveriesOf(dad.id)).find((d) => d.channel === "email")).toMatchObject({ status: "skipped", lastError: "muted_by_user" });
@@ -229,7 +229,7 @@ describe("الموافقة والتفضيلات وساعات الهدوء", () =
     const w = await world({ consent: false });
     const email = mock("email");
     const dad = w.users["dad@x.test"]!;
-    await prisma.notificationPreference.create({ data: { userId: dad.id, orgId: w.o.orgId, mutedCategories: ["announcement"], quietStart: "00:00", quietEnd: "23:59" } });
+    await prisma.notificationPreference.create({ data: { recipientId: dad.id, orgId: w.o.orgId, mutedCategories: ["announcement"], quietStart: "00:00", quietEnd: "23:59" } });
     await notify({ orgId: w.o.orgId, recipients: [dad.id], type: "account.password_reset", category: "account", title: "t", body: "b", inApp: false, channels: ["email"], now: T0 });
     await processDue({ now: T0 });
     expect(email.calls).toHaveLength(1);
@@ -430,4 +430,34 @@ describe("الموثوقية تحت الضغط", () => {
     expect(await prisma.notificationDelivery.count({ where: { notification: { batchId: batch.id }, channel: "in_app", status: "delivered" } })).toBe(1000);
     console.log(`1000 إشعار: إنشاء وإرسال في ${((Date.now() - t0) / 1000).toFixed(1)} ثانية`);
   }, 120000);
+});
+
+describe("التصميم المشترك مع SMS", () => {
+  it("فئة finance بتحترم الكتم والموافقة زي academic، والمستلم بنوعه (user)", async () => {
+    const w = await world();
+    const email = mock("email");
+    const dad = w.users["dad@x.test"]!;
+    await prisma.notificationPreference.create({ data: { recipientId: dad.id, orgId: w.o.orgId, mutedCategories: ["finance"] } });
+    await notify({ orgId: w.o.orgId, recipients: [dad.id, w.users["p3@x.test"]!.id], type: "invoice.due", category: "finance", title: "قسط مستحق", body: "نص", now: T0 });
+    expect((await deliveriesOf(dad.id)).find((d) => d.channel === "email")).toMatchObject({ status: "skipped", lastError: "muted_by_user" });
+    await processDue({ now: T0 });
+    expect(email.calls.map((c) => c.to[0])).toEqual(["p3@x.test"]);
+    const n = await prisma.notification.findFirst({ where: { recipientId: dad.id } });
+    expect(n?.recipientType).toBe("user");
+    // المستخدم يقدر يكتم finance من التفضيلات، وفئة account ممنوع كتمها
+    const tok = await w.login("dad@x.test");
+    const put = (m: string[]) => request(app).put("/api/me/notification-preferences").set(auth(tok)).send({ channels: ["email"], quietStart: null, quietEnd: null, mutedCategories: m });
+    expect((await put(["finance"])).status).toBe(200);
+    expect((await put(["account"])).status).toBe(400);
+  });
+
+  it("القوالب مسجّلة بالنوع: نوع جديد يتضاف من برا، ونوع مجهول مرفوض، وصيغة الاسم <كيان>.<فعل>", async () => {
+    const { registerTemplate, renderTemplate, hasTemplate } = await import("../src/services/notifications/templates");
+    expect(hasTemplate("invoice.overdue")).toBe(false);
+    registerTemplate<{ amount: string }>("invoice.overdue", { category: "finance", inApp: true, render: (d, l) => ({ title: l === "en" ? "Overdue" : "متأخر", body: d.amount }) });
+    expect(renderTemplate("invoice.overdue", { amount: "1250.50" }, "en")).toEqual({ category: "finance", inApp: true, title: "Overdue", body: "1250.50" });
+    expect(renderTemplate("account.password_reset", { link: "https://x.test/r" }, "ar").body).toContain("https://x.test/r");
+    expect(() => renderTemplate("nope.type", {}, "ar")).toThrow();
+    expect(() => registerTemplate("BadName", { category: "finance", inApp: true, render: () => ({ title: "", body: "" }) })).toThrow();
+  });
 });

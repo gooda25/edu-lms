@@ -8,6 +8,7 @@ import { getSetting } from "../core/settings";
 import { resolveAudience } from "../services/notifications/audience";
 import { nudge, notify, outcomeOf, retryDelivery } from "../services/notifications/engine";
 import { EXTERNAL_CHANNELS } from "../services/notifications/providers";
+import { MUTABLE_CATEGORIES } from "../services/notifications/templates";
 
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
 
@@ -50,7 +51,7 @@ myNotificationsRouter.post("/notifications/:id/read", wrap(async (req, res) => {
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 myNotificationsRouter.get("/notification-preferences", wrap(async (req, res) => {
-  const p = await prisma.notificationPreference.findUnique({ where: { userId: req.user.id } });
+  const p = await prisma.notificationPreference.findUnique({ where: { recipientType_recipientId: { recipientType: "user", recipientId: req.user.id } } });
   const defaults = await getSetting<string[]>("notifications.defaultChannels", ["push", "email"]);
   res.json({ channels: p?.channels ?? [], defaultChannels: defaults, quietStart: p?.quietStart ?? null, quietEnd: p?.quietEnd ?? null, mutedCategories: p?.mutedCategories ?? [] });
 }));
@@ -59,10 +60,10 @@ myNotificationsRouter.put("/notification-preferences", wrap(async (req, res) => 
     channels: z.array(z.enum(EXTERNAL_CHANNELS as [string, ...string[]])).max(4).refine((a) => new Set(a).size === a.length),
     quietStart: hhmm.nullable(), quietEnd: hhmm.nullable(),
     // رسائل الحساب (إعادة كلمة المرور) مينفعش تتكتم
-    mutedCategories: z.array(z.enum(["academic", "announcement"])).max(2),
+    mutedCategories: z.array(z.enum(MUTABLE_CATEGORIES as [string, ...string[]])).max(3),
   }).parse(req.body);
   if ((b.quietStart === null) !== (b.quietEnd === null)) throw new HttpError(400, "invalid_quiet_hours", "حدّد بداية ونهاية ساعات الهدوء معًا", "Set both quiet hours start and end");
-  await prisma.notificationPreference.upsert({ where: { userId: req.user.id }, update: b, create: { ...b, userId: req.user.id, orgId: req.user.orgId } });
+  await prisma.notificationPreference.upsert({ where: { recipientType_recipientId: { recipientType: "user", recipientId: req.user.id } }, update: b, create: { ...b, recipientType: "user", recipientId: req.user.id, orgId: req.user.orgId } });
   res.json({ ok: true });
 }));
 

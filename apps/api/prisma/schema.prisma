@@ -81,7 +81,7 @@ model User {
   guardians        GuardianLink[]          @relation("student")
   staffIn          SectionStaff[]
   notifications    Notification[]
-  notificationPref NotificationPreference?
+  notificationPrefs NotificationPreference[]
   pushDevices      PushDevice[]
   enrollments      Enrollment[]
 
@@ -508,6 +508,8 @@ model Notification {
   id          String    @id @default(uuid())
   orgId       String
   batchId     String?
+  // user في LMS. SMS بيضيف person (أولياء أمور وطلاب من غير حسابات). نفس الأعمدة في المنتجين.
+  recipientType String @default("user")
   recipientId String
   type        String
   category    String
@@ -523,7 +525,7 @@ model Notification {
   recipient  User                   @relation(fields: [recipientId], references: [id], onDelete: Cascade)
   deliveries NotificationDelivery[]
 
-  @@unique([batchId, recipientId])
+  @@unique([batchId, recipientType, recipientId])
   @@index([recipientId, createdAt])
   @@index([orgId, createdAt])
   @@map("notifications")
@@ -574,7 +576,8 @@ model NotificationDeliveryEvent {
 }
 
 model NotificationPreference {
-  userId          String   @id
+  recipientType   String   @default("user")
+  recipientId     String
   orgId           String
   // ترتيب القنوات الخارجية المفضلة. فاضي = الافتراضي من إعدادات المنصة.
   channels        String[] @default([])
@@ -583,8 +586,9 @@ model NotificationPreference {
   mutedCategories String[] @default([])
   updatedAt       DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
 
+  @@id([recipientType, recipientId])
   @@map("notification_preferences")
 }
 

@@ -34,12 +34,12 @@ async function loadContexts(orgId: string, userIds: string[]): Promise<Map<strin
   const [org, users, prefs, devices, consents, defaults] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true } }),
     prisma.user.findMany({ where: { orgId, id: { in: userIds } }, select: { id: true, email: true, phone: true, locale: true, kind: true } }),
-    prisma.notificationPreference.findMany({ where: { userId: { in: userIds } } }),
+    prisma.notificationPreference.findMany({ where: { recipientType: "user", recipientId: { in: userIds } } }),
     prisma.pushDevice.findMany({ where: { userId: { in: userIds } }, select: { userId: true, token: true } }),
     prisma.consent.findMany({ where: { orgId, guardianId: { in: userIds }, kind: "communications", withdrawnAt: null }, select: { guardianId: true } }),
     getSetting<Channel[]>("notifications.defaultChannels", DEFAULT_CHANNELS),
   ]);
-  const pref = new Map(prefs.map((p) => [p.userId, p]));
+  const pref = new Map(prefs.map((p) => [p.recipientId, p]));
   const dev = new Map<string, string[]>();
   for (const d of devices) dev.set(d.userId, [...(dev.get(d.userId) ?? []), d.token]);
   const consented = new Set(consents.map((c) => c.guardianId));
@@ -85,6 +85,8 @@ function planFrom(ctx: Ctx, n: { id: string; orgId: string; category: string; ch
 }
 
 export type NotifyInput = {
+  // user بس في LMS. person بتتسجّل في SMS (مستلمين من غير حسابات دخول) وبتتحل من جدول الأشخاص هناك.
+  recipientType?: "user";
   orgId: string; recipients: string[]; type: string; category: Category; title: string; body: string;
   data?: object; batchId?: string | null; inApp?: boolean; channels?: Channel[]; now?: Date;
 };
@@ -97,7 +99,7 @@ export async function notify(input: NotifyInput) {
   for (const id of ctxs.keys()) {
     const ctx = ctxs.get(id)!;
     const channels = input.channels ?? ctx.channels;
-    const n = { id: uid(), orgId: input.orgId, batchId: input.batchId ?? null, recipientId: id, type: input.type, category: input.category, title: input.title, body: input.body, data: input.data ?? undefined, locale: ctx.user.locale, channels, createdAt: now };
+    const n = { id: uid(), orgId: input.orgId, recipientType: "user", batchId: input.batchId ?? null, recipientId: id, type: input.type, category: input.category, title: input.title, body: input.body, data: input.data ?? undefined, locale: ctx.user.locale, channels, createdAt: now };
     notifs.push(n);
     if (input.inApp !== false) {
       const d: DeliveryRow & { deliveredAt: Date } = { id: uid(), notificationId: n.id, orgId: n.orgId, channel: "in_app", status: "delivered", nextAttemptAt: null, lastError: null, deliveredAt: now };
