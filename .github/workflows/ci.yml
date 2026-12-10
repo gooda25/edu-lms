@@ -24,4 +24,5 @@ jobs:
       - run: npx prisma generate --schema apps/api/prisma/schema.prisma
       - run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
       - run: npm run typecheck
+      - run: npm run build --workspace @lms/web
       - run: npm test
