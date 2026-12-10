@@ -84,6 +84,7 @@ model User {
   notificationPrefs NotificationPreference[]
   pushDevices      PushDevice[]
   submissions Submission[]
+  quizAttempts QuizAttempt[]
   enrollments      Enrollment[]
 
   @@unique([orgId, email])
@@ -356,6 +357,10 @@ model Section {
   enrollments Enrollment[]
   modules     CourseModule[]
   assignments Assignment[]
+  quizzes     Quiz[]
+  gradeCategories GradeCategory[]
+  manualItems ManualGradeItem[]
+  announcements Announcement[]
 
   @@unique([courseId, termId, name])
   @@index([orgId, schoolId])
@@ -697,6 +702,7 @@ model Assignment {
   maxPoints     Decimal   @db.Decimal(8, 2)
   submissionType String   @default("both") // text | file | both
   allowResubmit Boolean   @default(false)
+  categoryId    String? // فئة دفتر الدرجات
   publishedAt   DateTime?
   createdBy     String
   createdAt     DateTime  @default(now())
@@ -733,4 +739,175 @@ model Submission {
   @@unique([assignmentId, studentId, attempt])
   @@index([studentId])
   @@map("submissions")
+}
+
+model Quiz {
+  id               String    @id @default(uuid())
+  orgId            String
+  sectionId        String
+  title            String
+  instructions     String?
+  timeLimitMinutes Int?
+  opensAt          DateTime?
+  closesAt         DateTime?
+  shuffleQuestions Boolean   @default(false)
+  shuffleOptions   Boolean   @default(false)
+  maxAttempts      Int       @default(1)
+  // امتى الطالب يشوف الإجابات الصح: after_submit | after_close | never
+  showAnswers      String    @default("after_close")
+  categoryId       String?
+  publishedAt      DateTime?
+  createdBy        String
+  createdAt        DateTime  @default(now())
+
+  section   Section        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@index([sectionId])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id       String  @id @default(uuid())
+  quizId   String
+  position Int     @default(0)
+  kind     String // mcq | true_false
+  text     String
+  options  Json // [{ id, text }]
+  correct  String // id الخيار الصح
+  points   Decimal @db.Decimal(8, 2)
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id          String    @id @default(uuid())
+  orgId       String
+  quizId      String
+  studentId   String
+  attempt     Int       @default(1)
+  seed        String
+  startedAt   DateTime  @default(now())
+  deadlineAt  DateTime?
+  submittedAt DateTime?
+  answers     Json      @default("{}") // { questionId: optionId }
+  score       Decimal?  @db.Decimal(8, 2)
+  maxScore    Decimal?  @db.Decimal(8, 2)
+  status      String    @default("in_progress") // in_progress | submitted | expired
+
+  quiz    Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, studentId, attempt])
+  @@index([status, deadlineAt])
+  @@index([studentId])
+  @@map("quiz_attempts")
+}
+
+model GradeCategory {
+  id            String  @id @default(uuid())
+  orgId         String
+  sectionId     String
+  name          String
+  weightPercent Decimal @db.Decimal(5, 2)
+  position      Int     @default(0)
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, name])
+  @@map("grade_categories")
+}
+
+// عنصر درجات يدوي (مشاركة، اختبار شفهي...). التكليفات والاختبارات بتتحسب تلقائي من جداولها.
+model ManualGradeItem {
+  id          String    @id @default(uuid())
+  orgId       String
+  sectionId   String
+  categoryId  String?
+  title       String
+  maxPoints   Decimal   @db.Decimal(8, 2)
+  publishedAt DateTime? // الطالب مبيشوفهاش قبل النشر
+  createdAt   DateTime  @default(now())
+
+  section Section             @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  grades  ManualGrade[]
+
+  @@index([sectionId])
+  @@map("manual_grade_items")
+}
+
+model ManualGrade {
+  itemId    String
+  studentId String
+  score     Decimal  @db.Decimal(8, 2)
+  feedback  String?
+  gradedBy  String
+  gradedAt  DateTime @default(now())
+
+  item ManualGradeItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, studentId])
+  @@map("manual_grades")
+}
+
+model Announcement {
+  id          String   @id @default(uuid())
+  orgId       String
+  sectionId   String
+  title       String
+  body        String
+  pinned      Boolean  @default(false)
+  authorId    String
+  createdAt   DateTime @default(now())
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, createdAt])
+  @@map("announcements")
+}
+
+// رسائل بضوابط: الطالب وولي الأمر يراسلوا معلمي شعبهم بس، والمعلم يراسل طلابه وأولياء أمورهم
+model MessageThread {
+  id        String   @id @default(uuid())
+  orgId     String
+  sectionId String
+  subject   String
+  createdBy String
+  createdAt DateTime @default(now())
+  lastAt    DateTime @default(now())
+
+  participants ThreadParticipant[]
+  messages     Message[]
+
+  @@index([sectionId])
+  @@map("message_threads")
+}
+
+model ThreadParticipant {
+  threadId   String
+  userId     String
+  lastReadAt DateTime?
+
+  thread MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@id([threadId, userId])
+  @@index([userId])
+  @@map("thread_participants")
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  threadId  String
+  senderId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  thread MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("messages")
 }

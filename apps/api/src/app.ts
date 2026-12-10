@@ -7,6 +7,8 @@ import { adminRouter } from "./routes/admin";
 import { callbacksRouter } from "./routes/notificationCallbacks";
 import { coursesRouter } from "./routes/courses";
 import { filesRouter, uploadsRouter } from "./routes/files";
+import { gradebookRouter } from "./routes/gradebook";
+import { quizzesRouter } from "./routes/quizzes";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -30,6 +32,8 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api/notifications/callbacks", callbacksRouter); // إيصالات المزوّدين (بتوقيع المزوّد، من غير جلسة)
   app.use("/api/courses", coursesRouter);
+  app.use("/api/courses", quizzesRouter);
+  app.use("/api/courses", gradebookRouter);
   app.use("/api/uploads", uploadsRouter);
   app.use("/api/files", filesRouter);
   app.use("/api/admin/academic", academicRouter);
