@@ -1,0 +1,111 @@
+// Owner API v1 (docs/shared/OWNER_PANELS.md): توكن خدمة للوحة الأم، قراءة مجمّعة وأوامر موقّعة.
+// مفيش بيانات أشخاص هنا: أعداد ومؤشرات بس (قانون 151/2020).
+import { Router, type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
+import { audit } from "../core/audit";
+import { prisma } from "../core/db";
+import { HttpError } from "../core/middleware";
+import { hmacHex, safeEqual, sha256, signingKeyFor } from "../core/security";
+
+export const ownerV1Router = Router();
+const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
+
+// middleware async: بينده next() لما يخلص، أو next(err) لو فشل
+const mw = (fn: (req: any) => Promise<void>) => (req: any, _res: Response, next: NextFunction) => {
+  fn(req).then(() => next(), next);
+};
+
+const scope = (s: string) => (req: Request, _res: Response, next: NextFunction) =>
+  req.serviceToken?.scopes.includes(s) ? next() : next(new HttpError(403, "scope required: " + s));
+
+ownerV1Router.use(mw(async (req) => {
+  const h = req.header("authorization");
+  if (!h?.startsWith("Bearer svc_")) throw new HttpError(401, "service token required");
+  const tok = await prisma.serviceToken.findUnique({ where: { tokenHash: sha256(h.slice(7)) } });
+  if (!tok || tok.revokedAt || tok.expiresAt < new Date()) throw new HttpError(401, "invalid token");
+  const ip = req.ip ?? "";
+  if (tok.allowedIps.length && !tok.allowedIps.includes(ip)) throw new HttpError(403, "ip not allowed");
+  // IP جديد = تنبيه في سجل التدقيق
+  if (!tok.knownIps.includes(ip)) {
+    await prisma.serviceToken.update({ where: { id: tok.id }, data: { knownIps: { push: ip } } });
+    if (tok.knownIps.length) await audit(null, { action: "owner_api.new_ip", actorType: "system", targetType: "ServiceToken", targetId: tok.id, meta: { ip } });
+  }
+  await prisma.serviceToken.update({ where: { id: tok.id }, data: { lastUsedAt: new Date() } });
+  req.serviceToken = { id: tok.id, scopes: tok.scopes };
+}));
+
+ownerV1Router.get("/health", scope("read"), wrap(async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  res.json({ product: "lms", version: process.env.APP_VERSION ?? "dev", database: "ok", deployedAt: process.env.DEPLOYED_AT ?? null });
+}));
+
+const tenantOut = (o: any) => ({
+  id: o.id, name: o.name, type: o.institutionType, country: o.country, status: o.status,
+  license: o.license ? { plan: o.license.plan, features: o.license.features, expiresAt: o.license.expiresAt } : null,
+  users: o._count.users,
+});
+
+ownerV1Router.get("/tenants", scope("read"), wrap(async (_req, res) => {
+  const orgs = await prisma.organization.findMany({ include: { license: true, _count: { select: { users: true } } } });
+  res.json(orgs.map(tenantOut));
+}));
+
+ownerV1Router.get("/tenants/:id/usage", scope("read"), wrap(async (req, res) => {
+  const org = await prisma.organization.findUnique({ where: { id: req.params.id }, include: { license: true } });
+  if (!org) throw new HttpError(404, "tenant not found");
+  const [users, schools, files] = await Promise.all([
+    prisma.user.count({ where: { orgId: org.id } }),
+    prisma.school.count({ where: { orgId: org.id } }),
+    prisma.fileObject.aggregate({ where: { orgId: org.id }, _sum: { sizeBytes: true }, _count: true }),
+  ]);
+  res.json({ users, schools, files: files._count, storageBytes: files._sum.sizeBytes ?? 0, storageLimitMb: org.license?.storageMb ?? null });
+}));
+
+// أمر موقّع: x-timestamp (±5 دقايق) + idempotency-key + x-signature = HMAC(signingKey, `${ts}.${key}.${rawBody}`)
+function signed(sc: string) {
+  return [scope(sc), mw(async (req) => {
+    const ts = Number(req.header("x-timestamp"));
+    const key = req.header("idempotency-key");
+    const sig = req.header("x-signature");
+    if (!key || !sig || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60000) throw new HttpError(400, "signed command headers invalid");
+    const expected = hmacHex(signingKeyFor(req.serviceToken!.id), `${ts}.${key}.${req.rawBody ?? ""}`);
+    if (!safeEqual(expected, sig)) throw new HttpError(401, "bad signature");
+  })];
+}
+
+async function command(req: Request, res: Response, action: string, apply: () => Promise<object>) {
+  const reason = z.string().min(3).parse(req.body?.reason);
+  const key = req.header("idempotency-key")!;
+  const tokenId = req.serviceToken!.id;
+  const prev = await prisma.ownerCommand.findUnique({ where: { tokenId_key: { tokenId, key } } });
+  if (prev) {
+    if (prev.action !== action || prev.tenantId !== req.params.id) throw new HttpError(409, "idempotency key reused");
+    return res.status(prev.status).json(prev.response);
+  }
+  const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
+  if (!org) throw new HttpError(404, "tenant not found");
+  const body = await apply();
+  await prisma.ownerCommand.create({ data: { tokenId, key, action, tenantId: org.id, reason, status: 200, response: body } });
+  await audit(null, { action: "owner_api." + action, orgId: org.id, actorType: "system", targetType: "Organization", targetId: org.id, meta: { reason, tokenId } });
+  res.json(body);
+}
+
+ownerV1Router.post("/tenants/:id/suspend", ...signed("suspend"), wrap((req, res) =>
+  command(req, res, "suspend", async () => { await prisma.organization.update({ where: { id: req.params.id }, data: { status: "suspended" } }); return { status: "suspended" }; })));
+ownerV1Router.post("/tenants/:id/resume", ...signed("suspend"), wrap((req, res) =>
+  command(req, res, "resume", async () => { await prisma.organization.update({ where: { id: req.params.id }, data: { status: "active" } }); return { status: "active" }; })));
+
+const licenseBody = z.object({
+  plan: z.string(), features: z.array(z.string()), maxStudents: z.number().int().positive().nullable(),
+  storageMb: z.number().int().positive().nullable(), expiresAt: z.string().datetime().nullable(),
+});
+ownerV1Router.post("/tenants/:id/license", ...signed("license"), wrap((req, res) =>
+  command(req, res, "license", async () => {
+    const b = licenseBody.parse(req.body);
+    const lic = await prisma.license.upsert({
+      where: { orgId: req.params.id },
+      update: { ...b, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null },
+      create: { orgId: req.params.id, ...b, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null },
+    });
+    return { plan: lic.plan, features: lic.features, expiresAt: lic.expiresAt };
+  })));

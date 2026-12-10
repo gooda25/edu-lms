@@ -15,6 +15,8 @@ declare module "express-serve-static-core" {
   interface Request {
     user?: AuthUser;
     owner?: { id: string };
+    rawBody?: string;
+    serviceToken?: { id: string; scopes: string[] };
     locale: "ar" | "en";
   }
 }
@@ -52,18 +54,24 @@ export async function authUser(req: Request, _res: Response, next: NextFunction)
   } catch (e) { next(e); }
 }
 
-export async function authOwner(req: Request, _res: Response, next: NextFunction) {
+export const authOwner = ownerAuth("owner");
+// مرحلة إعداد 2FA الإجباري: توكن محدود يفتح مسارات الإعداد بس
+export const authOwnerSetup = ownerAuth("owner_setup");
+
+function ownerAuth(kind: "owner" | "owner_setup") {
+  return async (req: Request, _res: Response, next: NextFunction) => {
   try {
     const tok = bearer(req);
     if (!tok) throw new HttpError(401, t("غير مصرّح", "Unauthorized", req.locale));
     let claims;
     try { claims = verifyAccess(tok); } catch { throw new HttpError(401, t("جلسة غير صالحة", "Invalid session", req.locale)); }
-    if (claims.kind !== "owner") throw new HttpError(403, t("غير مسموح", "Forbidden", req.locale));
+    if (claims.kind !== kind) throw new HttpError(403, t("غير مسموح", "Forbidden", req.locale));
     const a = await prisma.platformAdmin.findUnique({ where: { id: claims.sub } });
     if (!a) throw new HttpError(401, t("غير مصرّح", "Unauthorized", req.locale));
     req.owner = { id: a.id };
     next();
   } catch (e) { next(e); }
+  };
 }
 
 export const requirePermission = (p: Permission) => (req: Request, _res: Response, next: NextFunction) =>

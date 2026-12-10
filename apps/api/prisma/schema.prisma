@@ -179,3 +179,36 @@ model FileObject {
 
   @@index([orgId, schoolId])
 }
+
+// توكن خدمة للوحة الأم (Owner API v1). السر بيتحفظ مهشّر، ومفتاح التوقيع بيتشتق من سر السيرفر.
+model ServiceToken {
+  id         String    @id @default(cuid())
+  name       String
+  tokenHash  String    @unique
+  scopes     String[]  // read | license | suspend
+  allowedIps String[]  @default([])
+  knownIps   String[]  @default([])
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  commands OwnerCommand[]
+}
+
+// أوامر المالك الموقّعة، idempotent بالمفتاح
+model OwnerCommand {
+  id         String   @id @default(cuid())
+  tokenId    String
+  key        String
+  action     String
+  tenantId   String
+  reason     String
+  status     Int
+  response   Json
+  createdAt  DateTime @default(now())
+
+  token ServiceToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, key])
+}

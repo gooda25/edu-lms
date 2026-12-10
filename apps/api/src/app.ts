@@ -5,6 +5,7 @@ import { errorHandler, localeMw } from "./core/middleware";
 import { adminRouter } from "./routes/admin";
 import { authRouter } from "./routes/auth";
 import { ownerRouter } from "./routes/owner";
+import { ownerV1Router } from "./routes/ownerV1";
 
 export function createApp() {
   const app = express();
@@ -12,12 +13,16 @@ export function createApp() {
   app.use(helmet());
   app.use(localeMw);
   // الرفع بيقرا الـstream الخام، فبيتعدّى من الـjson parser
-  app.use((req, res, next) => (req.path === "/admin/files" ? next() : express.json({ limit: "1mb" })(req, res, next)));
+  // rawBody بيتحفظ عشان توقيع أوامر المالك بيتحسب على النص الأصلي
+  app.use((req, res, next) =>
+    req.path === "/api/admin/files" ? next() : express.json({ limit: "1mb", verify: (r, _s, buf) => { (r as express.Request).rawBody = buf.toString("utf8"); } })(req, res, next));
   app.use(cookieParser());
   app.get("/health", (_req, res) => res.json({ ok: true }));
-  app.use("/auth", authRouter);
-  app.use("/admin", adminRouter);
-  app.use("/owner", ownerRouter);
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.use("/api/auth", authRouter);
+  app.use("/api/admin", adminRouter);
+  app.use("/api/owner/panel", ownerRouter); // لوحة المالك (جلسة مالك + 2FA إجباري)
+  app.use("/api/owner/v1", ownerV1Router); // عقد Owner API v1 للوحة الأم (توكن خدمة)
   app.use(errorHandler);
   return app;
 }

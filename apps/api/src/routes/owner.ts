@@ -4,8 +4,8 @@ import { SYSTEM_ROLES, t } from "@lms/shared";
 import { audit } from "../core/audit";
 import { LOCK_MINUTES, MAX_FAILED_LOGINS } from "../core/config";
 import { prisma } from "../core/db";
-import { authOwner, HttpError } from "../core/middleware";
-import { checkTotp, hashPassword, randomToken, signAccess, verifyPassword } from "../core/security";
+import { authOwner, authOwnerSetup, HttpError } from "../core/middleware";
+import { checkTotp, hashPassword, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
 
 export const ownerRouter = Router();
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
@@ -24,10 +24,33 @@ ownerRouter.post("/login", wrap(async (req, res) => {
     await prisma.platformAdmin.update({ where: { id: a.id }, data: failed >= MAX_FAILED_LOGINS ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000) } : { failedLogins: failed } });
     throw bad;
   }
-  if (a.totpEnabled && !(b.totp && a.totpSecret && checkTotp(a.totpSecret, b.totp)))
-    throw new HttpError(401, t("رمز التحقق مطلوب", "2FA code required", req.locale));
+  // 2FA إجباري للمالك: لو مش مفعّل، التوكن محدود لإعداده بس
+  if (!a.totpEnabled) {
+    await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: 0, lockedUntil: null } });
+    return res.json({ setupRequired: true, setupToken: signAccess({ sub: a.id, kind: "owner_setup" }) });
+  }
+  if (!(b.totp && a.totpSecret && checkTotp(a.totpSecret, b.totp))) {
+    await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: a.failedLogins + 1 >= MAX_FAILED_LOGINS ? 0 : a.failedLogins + 1, lockedUntil: a.failedLogins + 1 >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MINUTES * 60000) : null } });
+    throw new HttpError(401, t("رمز التحقق مطلوب أو غير صحيح", "2FA code required or invalid", req.locale));
+  }
   await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: 0, lockedUntil: null } });
+  await audit(req, { action: "owner.login", actorId: a.id, actorType: "owner" });
   res.json({ accessToken: signAccess({ sub: a.id, kind: "owner" }) });
+}));
+
+ownerRouter.post("/2fa/setup", authOwnerSetup, wrap(async (req, res) => {
+  const secret = newTotpSecret();
+  await prisma.platformAdmin.update({ where: { id: req.owner!.id }, data: { totpSecret: secret, totpEnabled: false } });
+  res.json({ secret, otpauth: `otpauth://totp/LMS-Owner?secret=${secret}&issuer=LMS` });
+}));
+
+ownerRouter.post("/2fa/enable", authOwnerSetup, wrap(async (req, res) => {
+  const { code } = z.object({ code: z.string() }).parse(req.body);
+  const a = await prisma.platformAdmin.findUnique({ where: { id: req.owner!.id }, select: { id: true, totpSecret: true } });
+  if (!a?.totpSecret || !checkTotp(a.totpSecret, code)) throw new HttpError(400, t("الرمز غير صحيح", "Invalid code", req.locale));
+  await prisma.platformAdmin.update({ where: { id: a.id }, data: { totpEnabled: true } });
+  await audit(req, { action: "owner.2fa_enabled", actorType: "owner" });
+  res.json({ ok: true });
 }));
 
 ownerRouter.use(authOwner);
@@ -103,4 +126,22 @@ ownerRouter.put("/settings/:key", wrap(async (req, res) => {
   const s = await prisma.platformSetting.upsert({ where: { key: req.params.key }, update: { value }, create: { key: req.params.key, value } });
   await audit(req, { action: "setting.update", targetType: "PlatformSetting", targetId: req.params.key });
   res.json(s);
+}));
+
+// إدارة توكنات الخدمة للوحة الأم. القيمة بتظهر مرة واحدة مع مفتاح التوقيع.
+ownerRouter.post("/service-tokens", wrap(async (req, res) => {
+  const b = z.object({ name: z.string().min(2), scopes: z.array(z.enum(["read", "license", "suspend"])).min(1), allowedIps: z.array(z.string()).default([]), days: z.number().int().min(1).max(90).default(90) }).parse(req.body);
+  const row = await prisma.serviceToken.create({ data: { name: b.name, scopes: b.scopes, allowedIps: b.allowedIps, tokenHash: "pending", expiresAt: new Date(Date.now() + b.days * 864e5) } });
+  const token = `svc_${row.id}.${randomToken()}`;
+  await prisma.serviceToken.update({ where: { id: row.id }, data: { tokenHash: sha256(token) } });
+  await audit(req, { action: "service_token.create", targetType: "ServiceToken", targetId: row.id, meta: { scopes: b.scopes } });
+  res.status(201).json({ id: row.id, token, signingKey: signingKeyFor(row.id), expiresAt: row.expiresAt });
+}));
+ownerRouter.get("/service-tokens", wrap(async (_req, res) => {
+  res.json(await prisma.serviceToken.findMany({ select: { id: true, name: true, scopes: true, allowedIps: true, expiresAt: true, revokedAt: true, lastUsedAt: true } }));
+}));
+ownerRouter.post("/service-tokens/:id/revoke", wrap(async (req, res) => {
+  await prisma.serviceToken.update({ where: { id: req.params.id }, data: { revokedAt: new Date() } });
+  await audit(req, { action: "service_token.revoke", targetType: "ServiceToken", targetId: req.params.id });
+  res.json({ ok: true });
 }));

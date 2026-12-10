@@ -9,7 +9,7 @@ export const verifyPassword = (hash: string, pw: string) => argon2.verify(hash, 
 export const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 export const randomToken = () => crypto.randomBytes(32).toString("base64url");
 
-export type AuthClaims = { sub: string; kind: "user" | "owner" };
+export type AuthClaims = { sub: string; kind: "user" | "owner" | "owner_setup" };
 export const signAccess = (c: AuthClaims) =>
   jwt.sign(c, jwtSecret(), { expiresIn: ACCESS_TTL_SEC, algorithm: "HS256" });
 export const verifyAccess = (t: string): AuthClaims =>
@@ -22,3 +22,12 @@ export const checkTotp = (secret: string, code: string) => {
 
 // حماية من حقن الصيغ في CSV (= + - @)
 export const csvSafe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
+// توكن الخدمة: svc_<id>.<secret>. مفتاح التوقيع بيتشتق من سر السيرفر، فمفيش سر قابل للاسترجاع في القاعدة.
+export const signingKeyFor = (tokenId: string) =>
+  crypto.createHmac("sha256", jwtSecret()).update("svc-signing:" + tokenId).digest("hex");
+export const hmacHex = (key: string, data: string) => crypto.createHmac("sha256", key).update(data).digest("hex");
+export const safeEqual = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
