@@ -4,6 +4,7 @@ import { SYSTEM_ROLES, t } from "@lms/shared";
 import { audit } from "../core/audit";
 import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, OWNER_COOKIE, OWNER_SESSION_SEC } from "../core/config";
 import { prisma } from "../core/db";
+import { listOf, paging } from "../core/paging";
 import { purgeDemo, seedDemo } from "../services/demo";
 import { authOwner, authOwnerSetup, HttpError } from "../core/middleware";
 import { checkTotp, hashPassword, newOrgCode, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
@@ -13,13 +14,13 @@ const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: a
 
 ownerRouter.post("/login", wrap(async (req, res) => {
   const b = z.object({ email: z.string().email(), password: z.string(), totp: z.string().optional() }).parse(req.body);
-  const bad = new HttpError(401, t("بيانات الدخول غير صحيحة", "Invalid credentials", req.locale));
+  const bad = new HttpError(401, "invalid_credentials", "بيانات الدخول غير صحيحة", "Invalid credentials");
   const a = await prisma.platformAdmin.findUnique({
     where: { email: b.email.toLowerCase() },
     select: { id: true, passwordHash: true, totpEnabled: true, totpSecret: true, failedLogins: true, lockedUntil: true },
   });
   if (!a) throw bad;
-  if (a.lockedUntil && a.lockedUntil > new Date()) throw new HttpError(429, t("الحساب مقفل مؤقتًا", "Account temporarily locked", req.locale));
+  if (a.lockedUntil && a.lockedUntil > new Date()) throw new HttpError(429, "account_locked", "الحساب مقفل مؤقتًا", "Account temporarily locked");
   if (!(await verifyPassword(a.passwordHash, b.password))) {
     const failed = a.failedLogins + 1;
     await prisma.platformAdmin.update({ where: { id: a.id }, data: failed >= MAX_FAILED_LOGINS ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000) } : { failedLogins: failed } });
@@ -32,7 +33,7 @@ ownerRouter.post("/login", wrap(async (req, res) => {
   }
   if (!(b.totp && a.totpSecret && checkTotp(a.totpSecret, b.totp))) {
     await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: a.failedLogins + 1 >= MAX_FAILED_LOGINS ? 0 : a.failedLogins + 1, lockedUntil: a.failedLogins + 1 >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MINUTES * 60000) : null } });
-    throw new HttpError(401, t("رمز التحقق مطلوب أو غير صحيح", "2FA code required or invalid", req.locale));
+    throw new HttpError(401, "two_factor_invalid", "رمز التحقق مطلوب أو غير صحيح", "2FA code required or invalid");
   }
   await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: 0, lockedUntil: null } });
   await audit(req, { action: "owner.login", actorId: a.id, actorType: "owner" });
@@ -53,7 +54,7 @@ ownerRouter.post("/2fa/setup", authOwnerSetup, wrap(async (req, res) => {
 ownerRouter.post("/2fa/enable", authOwnerSetup, wrap(async (req, res) => {
   const { code } = z.object({ code: z.string() }).parse(req.body);
   const a = await prisma.platformAdmin.findUnique({ where: { id: req.owner!.id }, select: { id: true, totpSecret: true } });
-  if (!a?.totpSecret || !checkTotp(a.totpSecret, code)) throw new HttpError(400, t("الرمز غير صحيح", "Invalid code", req.locale));
+  if (!a?.totpSecret || !checkTotp(a.totpSecret, code)) throw new HttpError(400, "invalid_code", "الرمز غير صحيح", "Invalid code");
   await prisma.platformAdmin.update({ where: { id: a.id }, data: { totpEnabled: true } });
   await audit(req, { action: "owner.2fa_enabled", actorType: "owner" });
   res.json({ ok: true });
@@ -63,7 +64,9 @@ ownerRouter.use(authOwner);
 ownerRouter.get("/me", (req, res) => res.json({ id: req.owner!.id }));
 
 ownerRouter.get("/orgs", wrap(async (_req, res) => {
-  res.json(await prisma.organization.findMany({ include: { license: true, _count: { select: { schools: true, users: true } } } }));
+  const { take, skip } = paging(_req, 100);
+  const [items, total] = await Promise.all([prisma.organization.findMany({ include: { license: true, _count: { select: { schools: true, users: true } } }, orderBy: { createdAt: "desc" }, take, skip }), prisma.organization.count()]);
+  res.json(listOf(items, total));
 }));
 
 const createOrg = z.object({
@@ -103,7 +106,7 @@ ownerRouter.post("/orgs", wrap(async (req, res) => {
     });
     return { org, school, admin };
   });
-  await audit(req, { action: "org.create", orgId: out.org.id, targetType: "Organization", targetId: out.org.id });
+  await audit(req, { action: "organization.created", orgId: out.org.id, targetType: "Organization", targetId: out.org.id });
   res.status(201).json({ orgId: out.org.id, code: out.org.code, schoolId: out.school.id, adminId: out.admin.id, initialPassword: password });
 }));
 
@@ -117,22 +120,22 @@ ownerRouter.put("/orgs/:id/license", wrap(async (req, res) => {
     update: { ...b, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null },
     create: { orgId: req.params.id, ...b, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null },
   });
-  await audit(req, { action: "license.update", orgId: req.params.id, targetType: "License", targetId: req.params.id, meta: b });
+  await audit(req, { action: "license.updated", orgId: req.params.id, targetType: "License", targetId: req.params.id, meta: b });
   res.json(lic);
 }));
 
 ownerRouter.post("/orgs/:id/status", wrap(async (req, res) => {
   const { status } = z.object({ status: z.enum(["active", "suspended"]) }).parse(req.body);
   await prisma.organization.update({ where: { id: req.params.id }, data: { status } });
-  await audit(req, { action: "org.status", orgId: req.params.id, meta: { status } });
+  await audit(req, { action: "organization.status_changed", orgId: req.params.id, meta: { status } });
   res.json({ ok: true });
 }));
 
-ownerRouter.get("/settings", wrap(async (_req, res) => res.json(await prisma.platformSetting.findMany())));
+ownerRouter.get("/settings", wrap(async (_req, res) => res.json(listOf(await prisma.platformSetting.findMany({ orderBy: { key: "asc" } })))));
 ownerRouter.put("/settings/:key", wrap(async (req, res) => {
   const { value } = z.object({ value: z.any() }).parse(req.body);
   const s = await prisma.platformSetting.upsert({ where: { key: req.params.key }, update: { value }, create: { key: req.params.key, value } });
-  await audit(req, { action: "setting.update", targetType: "PlatformSetting", targetId: req.params.key });
+  await audit(req, { action: "setting.updated", targetType: "PlatformSetting", targetId: req.params.key });
   res.json(s);
 }));
 
@@ -142,30 +145,56 @@ ownerRouter.post("/service-tokens", wrap(async (req, res) => {
   const row = await prisma.serviceToken.create({ data: { name: b.name, scopes: b.scopes, allowedIps: b.allowedIps, tokenHash: "pending", expiresAt: new Date(Date.now() + b.days * 864e5) } });
   const token = `svc_${row.id}.${randomToken()}`;
   await prisma.serviceToken.update({ where: { id: row.id }, data: { tokenHash: sha256(token) } });
-  await audit(req, { action: "service_token.create", targetType: "ServiceToken", targetId: row.id, meta: { scopes: b.scopes } });
+  await audit(req, { action: "service_token.created", targetType: "ServiceToken", targetId: row.id, meta: { scopes: b.scopes } });
   res.status(201).json({ id: row.id, token, signingKey: signingKeyFor(row.id), expiresAt: row.expiresAt });
 }));
 ownerRouter.get("/service-tokens", wrap(async (_req, res) => {
-  res.json(await prisma.serviceToken.findMany({ select: { id: true, name: true, scopes: true, allowedIps: true, expiresAt: true, revokedAt: true, lastUsedAt: true } }));
+  res.json(listOf(await prisma.serviceToken.findMany({ select: { id: true, name: true, scopes: true, allowedIps: true, expiresAt: true, revokedAt: true, lastUsedAt: true }, orderBy: { createdAt: "desc" } })));
 }));
 ownerRouter.post("/service-tokens/:id/revoke", wrap(async (req, res) => {
   await prisma.serviceToken.update({ where: { id: req.params.id }, data: { revokedAt: new Date() } });
-  await audit(req, { action: "service_token.revoke", targetType: "ServiceToken", targetId: req.params.id });
+  await audit(req, { action: "service_token.revoked", targetType: "ServiceToken", targetId: req.params.id });
   res.json({ ok: true });
 }));
 
 // الوضع التجريبي: مؤسسة isDemo بس. البيانات التجريبية بتتحط وبتتمسح من هنا من غير لمس بيانات حقيقية.
 ownerRouter.post("/orgs/:id/demo-data", wrap(async (req, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.params.id }, include: { schools: { take: 1 } } });
-  if (!org?.isDemo || !org.schools[0]) throw new HttpError(400, t("المؤسسة ليست تجريبية", "Not a demo organization", req.locale));
+  if (!org?.isDemo || !org.schools[0]) throw new HttpError(400, "not_a_demo_organization", "المؤسسة ليست تجريبية", "Not a demo organization");
   const out = await seedDemo(org.id, org.schools[0].id);
-  await audit(req, { action: "demo.seed", orgId: org.id, targetType: "Organization", targetId: org.id });
+  await audit(req, { action: "demo.seeded", orgId: org.id, targetType: "Organization", targetId: org.id });
   res.status(201).json({ teachers: out.teachers, students: out.students });
 }));
 ownerRouter.delete("/orgs/:id/demo-data", wrap(async (req, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
-  if (!org?.isDemo) throw new HttpError(400, t("المؤسسة ليست تجريبية", "Not a demo organization", req.locale));
+  if (!org?.isDemo) throw new HttpError(400, "not_a_demo_organization", "المؤسسة ليست تجريبية", "Not a demo organization");
   const out = await purgeDemo(org.id);
-  await audit(req, { action: "demo.purge", orgId: org.id, targetType: "Organization", targetId: org.id, meta: out });
+  await audit(req, { action: "demo.purged", orgId: org.id, targetType: "Organization", targetId: org.id, meta: out });
   res.json(out);
+}));
+
+// ربط المؤسسة بمنتج تاني. بيتسجّل من هنا بموافقة المالك (مش من العميل) والعنوان http/https بس.
+const httpUrl = z.string().url().refine((u) => /^https?:\/\//i.test(u), "http/https only");
+ownerRouter.post("/product-links", wrap(async (req, res) => {
+  const b = z.object({ organizationId: z.string(), schoolId: z.string().nullable().optional(), product: z.enum(["sms", "maktbaty"]), externalOrganizationId: z.string().min(1), externalSchoolId: z.string().nullable().optional(), webhookUrl: httpUrl }).parse(req.body);
+  const org = await prisma.organization.findUnique({ where: { id: b.organizationId } });
+  if (!org) throw new HttpError(404, "tenant_not_found", "المؤسسة غير موجودة", "Tenant not found");
+  if (b.schoolId && !(await prisma.school.findFirst({ where: { id: b.schoolId, orgId: org.id } }))) throw new HttpError(400, "school_not_in_organization", "الفرع لا يتبع المؤسسة", "School does not belong to the organization");
+  const dup = await prisma.productLink.findFirst({ where: { organizationId: org.id, product: b.product, schoolId: b.schoolId ?? null } });
+  if (dup) throw new HttpError(409, "link_exists", "الربط موجود بالفعل", "Link already exists");
+  const link = await prisma.productLink.create({ data: { ...b, schoolId: b.schoolId ?? null, externalSchoolId: b.externalSchoolId ?? null } });
+  await audit(req, { action: "product_link.created", orgId: org.id, targetType: "ProductLink", targetId: link.id, meta: { product: b.product } });
+  res.status(201).json(link);
+}));
+ownerRouter.get("/product-links", wrap(async (req, res) => {
+  const { take, skip } = paging(req, 100);
+  const [items, total] = await Promise.all([prisma.productLink.findMany({ orderBy: { createdAt: "desc" }, take, skip }), prisma.productLink.count()]);
+  res.json(listOf(items, total));
+}));
+ownerRouter.post("/product-links/:id/:action(pause|resume)", wrap(async (req, res) => {
+  const link = await prisma.productLink.findUnique({ where: { id: req.params.id } });
+  if (!link) throw new HttpError(404, "not_found", "غير موجود", "Not found");
+  await prisma.productLink.update({ where: { id: link.id }, data: { status: req.params.action === "pause" ? "paused" : "active" } });
+  await audit(req, { action: req.params.action === "pause" ? "product_link.paused" : "product_link.resumed", orgId: link.organizationId, targetType: "ProductLink", targetId: link.id });
+  res.json({ ok: true });
 }));

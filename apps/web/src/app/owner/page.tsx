@@ -81,9 +81,9 @@ export default function Owner() {
   const load = useCallback(async () => {
     if (getSession()?.kind !== "owner") return;
     try {
-      setOrgs(await api("/owner/panel/orgs", { locale }));
-      setTokens(await api("/owner/panel/service-tokens", { locale }));
-      setSettings(await api("/owner/panel/settings", { locale }));
+      setOrgs((await api("/owner/panel/orgs", { locale })).items);
+      setTokens((await api("/owner/panel/service-tokens", { locale })).items);
+      setSettings((await api("/owner/panel/settings", { locale })).items);
     } catch (x: any) { setErr(x.message); }
   }, [locale]);
   useEffect(() => { if (session?.kind === "owner") void load(); }, [session, load]);

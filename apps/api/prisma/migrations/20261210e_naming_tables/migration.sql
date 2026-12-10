@@ -1,0 +1,26 @@
+-- أسماء الجداول snake_case بالجمع (NAMING.md). إعادة تسمية فقط، من غير حذف أو فقد بيانات.
+ALTER TABLE IF EXISTS "Organization" RENAME TO "organizations";
+ALTER TABLE IF EXISTS "School" RENAME TO "schools";
+ALTER TABLE IF EXISTS "User" RENAME TO "users";
+ALTER TABLE IF EXISTS "Role" RENAME TO "roles";
+ALTER TABLE IF EXISTS "UserRole" RENAME TO "user_roles";
+ALTER TABLE IF EXISTS "RefreshToken" RENAME TO "refresh_tokens";
+ALTER TABLE IF EXISTS "PasswordReset" RENAME TO "password_resets";
+ALTER TABLE IF EXISTS "License" RENAME TO "licenses";
+ALTER TABLE IF EXISTS "PlatformSetting" RENAME TO "platform_settings";
+ALTER TABLE IF EXISTS "PlatformAdmin" RENAME TO "platform_admins";
+ALTER TABLE IF EXISTS "AuditLog" RENAME TO "audit_logs";
+ALTER TABLE IF EXISTS "FileObject" RENAME TO "file_objects";
+ALTER TABLE IF EXISTS "ServiceToken" RENAME TO "service_tokens";
+ALTER TABLE IF EXISTS "OwnerCommand" RENAME TO "owner_commands";
+ALTER TABLE IF EXISTS "AcademicYear" RENAME TO "academic_years";
+ALTER TABLE IF EXISTS "Term" RENAME TO "terms";
+ALTER TABLE IF EXISTS "Unit" RENAME TO "units";
+ALTER TABLE IF EXISTS "Course" RENAME TO "courses";
+ALTER TABLE IF EXISTS "Section" RENAME TO "sections";
+ALTER TABLE IF EXISTS "SectionStaff" RENAME TO "section_staff";
+ALTER TABLE IF EXISTS "Enrollment" RENAME TO "enrollments";
+ALTER TABLE IF EXISTS "StudentProfile" RENAME TO "student_profiles";
+ALTER TABLE IF EXISTS "GuardianLink" RENAME TO "guardian_links";
+ALTER TABLE IF EXISTS "Consent" RENAME TO "consents";
+ALTER TABLE IF EXISTS "ImportBatch" RENAME TO "import_batches";

@@ -60,12 +60,12 @@ describe("الجامعة: شعبة لكل مقرر، محاضرة وسكشن و�
     const lect = await login(u.code, "hala@uni.test", tr.body.credentials.find((c: any) => c.email === "hala@uni.test").password);
     const ta1 = await login(u.code, "ta1@uni.test", tr.body.credentials.find((c: any) => c.email === "ta1@uni.test").password);
     const ta2 = await login(u.code, "ta2@uni.test", tr.body.credentials.find((c: any) => c.email === "ta2@uni.test").password);
-    const nos = async (t: string) => (await request(app).get("/api/admin/people/students").set(auth(t))).body.rows.map((r: any) => r.studentNo).sort();
+    const nos = async (t: string) => (await request(app).get("/api/admin/people/students").set(auth(t))).body.items.map((r: any) => r.studentNo).sort();
     expect(await nos(lect)).toEqual(["2026001", "2026002", "2026003"]);
     expect(await nos(ta1)).toEqual(["2026001"]);
     expect(await nos(ta2)).toEqual(["2026002"]);
     // المعيد مبيشوفش غير شعبته (والمحاضرة الأم مش بتتعرض له)
-    const names = async (t: string) => (await request(app).get("/api/admin/academic/sections").set(auth(t))).body.map((s: any) => s.name).sort();
+    const names = async (t: string) => (await request(app).get("/api/admin/academic/sections").set(auth(t))).body.items.map((s: any) => s.name).sort();
     expect(await names(ta1)).toEqual(["T1"]);
     expect(await names(lect)).toEqual(["L1", "T1", "T2"]);
     // ولا يفتح طالب من سكشن زميله

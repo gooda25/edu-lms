@@ -15,7 +15,7 @@ describe("الهيكل الأكاديمي", () => {
     // سنة تانية "حالية" بتلغي الأولى
     await request(app).post("/api/admin/academic/years").set(auth(o.token)).send({ name: "2027/2028", startsOn: "2027-09-01", endsOn: "2028-06-30", isCurrent: true });
     const list = await request(app).get("/api/admin/academic/years").set(auth(o.token));
-    expect(list.body.filter((x: any) => x.isCurrent).map((x: any) => x.name)).toEqual(["2027/2028"]);
+    expect(list.body.items.filter((x: any) => x.isCurrent).map((x: any) => x.name)).toEqual(["2027/2028"]);
   });
 
   it("وحدات هرمية (كلية ثم قسم) وتكرار الاسم مرفوض", async () => {
@@ -43,9 +43,9 @@ describe("الهيكل الأكاديمي", () => {
     // ولا يتعامل مع شعبة A بالـid
     expect((await request(app).post(`/api/admin/academic/sections/${secA.body.id}/staff`).set(auth(b.token)).send({ userId: "x", role: "teacher" })).status).toBe(404);
     expect((await request(app).post(`/api/admin/academic/sections/${secA.body.id}/enroll`).set(auth(b.token)).send({ studentId: "x" })).status).toBe(404);
-    expect((await request(app).get("/api/admin/academic/sections").set(auth(b.token))).body).toEqual([]);
+    expect((await request(app).get("/api/admin/academic/sections").set(auth(b.token))).body.items).toEqual([]);
     // الترم من مؤسسة تانية مش بيتعرض في السنوات
-    expect((await request(app).get("/api/admin/academic/years").set(auth(b.token))).body.map((y: any) => y.id)).not.toContain(a.yearId);
+    expect((await request(app).get("/api/admin/academic/years").set(auth(b.token))).body.items.map((y: any) => y.id)).not.toContain(a.yearId);
   });
 
   it("شعبة سكشن لازم أب من نفس المقرر والترم، والسعة بتحمي من التسجيل المتزامن", async () => {
@@ -60,7 +60,7 @@ describe("الهيكل الأكاديمي", () => {
     const rows = [STUDENT_HEADER, ["1", "طالب أول", "G4", "", "", "", "", "ولي 1", "g1@x.test", "", "", "", "", "", ""], ["2", "طالب ثان", "G4", "", "", "", "", "ولي 2", "g2@x.test", "", "", "", "", "", ""]];
     expect((await importFile(o.token, "students", csv(rows), "mode=commit&createMissingUnits=1")).status).toBe(201);
     const list = await request(app).get("/api/admin/people/students").set(auth(o.token));
-    const ids = list.body.rows.map((r: any) => r.id);
+    const ids = list.body.items.map((r: any) => r.id);
     const res = await Promise.all(ids.map((id: string) => request(app).post(`/api/admin/academic/sections/${tut.body.id}/enroll`).set(auth(o.token)).send({ studentId: id })));
     expect(res.map((r) => r.status).sort()).toEqual([201, 409]);
   });
@@ -73,7 +73,7 @@ describe("الهيكل الأكاديمي", () => {
     const m1 = await makeUser(a, "m1@a.test", "school_admin", a.schoolId);
     const t1 = await loginAs(a.orgId, "m1@a.test", m1.password);
     expect((await request(app).post(`/api/admin/academic/sections/${sec2.body.id}/enroll`).set(auth(t1)).send({ studentId: "x" })).status).toBe(403);
-    expect((await request(app).get("/api/admin/academic/sections").set(auth(t1))).body).toEqual([]);
+    expect((await request(app).get("/api/admin/academic/sections").set(auth(t1))).body.items).toEqual([]);
     expect((await request(app).post("/api/admin/academic/years").set(auth(t1)).send({ name: "x1", startsOn: "2026-09-01", endsOn: "2027-06-30" })).status).toBe(403);
   });
 });

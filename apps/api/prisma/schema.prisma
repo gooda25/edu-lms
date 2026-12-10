@@ -9,7 +9,7 @@ datasource db {
 
 // مؤسسة = العميل (مدرسة أو جامعة أو مجموعة). الفرع/الحرم = School.
 model Organization {
-  id              String   @id @default(cuid())
+  id              String   @id @default(uuid())
   // كود قصير للدخول (بدل المعرّف الطويل)
   code            String   @unique
   name            String
@@ -30,10 +30,13 @@ model Organization {
   roles   Role[]
   license License?
   files   FileObject[]
+  links   ProductLink[]
+
+  @@map("organizations")
 }
 
 model School {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   orgId     String
   name      String
   createdAt DateTime @default(now())
@@ -43,10 +46,12 @@ model School {
   files FileObject[]
 
   @@index([orgId])
+
+  @@map("schools")
 }
 
 model User {
-  id           String    @id @default(cuid())
+  id           String    @id @default(uuid())
   orgId        String
   // null = مستخدم على مستوى المؤسسة كلها
   schoolId     String?
@@ -82,10 +87,12 @@ model User {
   @@index([schoolId])
   @@index([orgId, kind])
   @@index([orgId, externalId])
+
+  @@map("users")
 }
 
 model Role {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   // null = دور نظام عام
   orgId       String?
   key         String
@@ -97,6 +104,8 @@ model Role {
   users UserRole[]
 
   @@unique([orgId, key])
+
+  @@map("roles")
 }
 
 model UserRole {
@@ -106,10 +115,12 @@ model UserRole {
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([userId, roleId])
+
+  @@map("user_roles")
 }
 
 model RefreshToken {
-  id        String    @id @default(cuid())
+  id        String    @id @default(uuid())
   userId    String
   tokenHash String    @unique
   expiresAt DateTime
@@ -119,10 +130,12 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+
+  @@map("refresh_tokens")
 }
 
 model PasswordReset {
-  id        String    @id @default(cuid())
+  id        String    @id @default(uuid())
   userId    String
   tokenHash String    @unique
   expiresAt DateTime
@@ -130,6 +143,8 @@ model PasswordReset {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+
+  @@map("password_resets")
 }
 
 // ترخيص لكل مؤسسة: ميزات وحدود. القيم الافتراضية من PlatformSetting مش من الكود.
@@ -142,17 +157,21 @@ model License {
   expiresAt   DateTime?
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("licenses")
 }
 
 model PlatformSetting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+
+  @@map("platform_settings")
 }
 
 // حساب مالك المنصة (Speed Tech)، منفصل عن مستخدمي المؤسسات
 model PlatformAdmin {
-  id           String    @id @default(cuid())
+  id           String    @id @default(uuid())
   email        String    @unique
   name         String
   passwordHash String
@@ -161,11 +180,13 @@ model PlatformAdmin {
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
   createdAt    DateTime  @default(now())
+
+  @@map("platform_admins")
 }
 
 // سجل لا يتعدّل: الحذف والتعديل ممنوعين بـtrigger في الـmigration
 model AuditLog {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid())
   at         DateTime @default(now())
   orgId      String?
   schoolId   String?
@@ -179,10 +200,12 @@ model AuditLog {
 
   @@index([orgId, at])
   @@index([targetType, targetId])
+
+  @@map("audit_logs")
 }
 
 model FileObject {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   orgId     String
   schoolId  String
   path      String
@@ -196,11 +219,13 @@ model FileObject {
   school School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   @@index([orgId, schoolId])
+
+  @@map("file_objects")
 }
 
 // توكن خدمة للوحة الأم (Owner API v1). السر بيتحفظ مهشّر، ومفتاح التوقيع بيتشتق من سر السيرفر.
 model ServiceToken {
-  id         String    @id @default(cuid())
+  id         String    @id @default(uuid())
   name       String
   tokenHash  String    @unique
   scopes     String[] // read | license | suspend
@@ -212,11 +237,13 @@ model ServiceToken {
   createdAt  DateTime  @default(now())
 
   commands OwnerCommand[]
+
+  @@map("service_tokens")
 }
 
 // أوامر المالك الموقّعة، idempotent بالمفتاح
 model OwnerCommand {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   tokenId   String
   key       String
   action    String
@@ -229,12 +256,14 @@ model OwnerCommand {
   token ServiceToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
 
   @@unique([tokenId, key])
+
+  @@map("owner_commands")
 }
 
 // ====== المرحلة 1: الأشخاص والهيكل الأكاديمي ======
 
 model AcademicYear {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   orgId     String
   name      String
   startsOn  DateTime @db.Date
@@ -243,10 +272,12 @@ model AcademicYear {
   terms     Term[]
 
   @@unique([orgId, name])
+
+  @@map("academic_years")
 }
 
 model Term {
-  id       String   @id @default(cuid())
+  id       String   @id @default(uuid())
   orgId    String
   yearId   String
   name     String
@@ -258,11 +289,13 @@ model Term {
 
   @@unique([yearId, name])
   @@index([orgId])
+
+  @@map("terms")
 }
 
 // وحدة هرمية: مدرسة (مرحلة ثم صف) أو جامعة (كلية ثم قسم ثم برنامج ثم مستوى)
 model Unit {
-  id         String  @id @default(cuid())
+  id         String  @id @default(uuid())
   orgId      String
   schoolId   String
   parentId   String?
@@ -281,11 +314,13 @@ model Unit {
 
   @@unique([schoolId, parentId, name])
   @@index([orgId, schoolId])
+
+  @@map("units")
 }
 
 // مقرر أو مادة (الكتالوج)
 model Course {
-  id          String  @id @default(cuid())
+  id          String  @id @default(uuid())
   orgId       String
   schoolId    String
   unitId      String?
@@ -300,11 +335,13 @@ model Course {
 
   @@unique([schoolId, code])
   @@index([orgId, schoolId])
+
+  @@map("courses")
 }
 
 // شعبة: مقرر + ترم. المدرسة: شعبة لكل فصل ومادة. الجامعة: شعبة محاضرة وتحتها سكاشن (parentId)
 model Section {
-  id         String  @id @default(cuid())
+  id         String  @id @default(uuid())
   orgId      String
   schoolId   String
   termId     String
@@ -327,6 +364,8 @@ model Section {
 
   @@unique([courseId, termId, name])
   @@index([orgId, schoolId])
+
+  @@map("sections")
 }
 
 model SectionStaff {
@@ -339,10 +378,12 @@ model SectionStaff {
 
   @@id([sectionId, userId, role])
   @@index([userId])
+
+  @@map("section_staff")
 }
 
 model Enrollment {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid())
   orgId      String
   schoolId   String
   sectionId  String
@@ -356,6 +397,8 @@ model Enrollment {
   @@unique([sectionId, studentId])
   @@index([studentId])
   @@index([orgId, schoolId])
+
+  @@map("enrollments")
 }
 
 model StudentProfile {
@@ -378,6 +421,8 @@ model StudentProfile {
   @@unique([orgId, studentNo])
   @@index([orgId, schoolId])
   @@index([orgId, nationalIdHash])
+
+  @@map("student_profiles")
 }
 
 // ولي الأمر ↔ الطالب كثير لكثير
@@ -393,11 +438,13 @@ model GuardianLink {
 
   @@id([guardianId, studentId])
   @@index([studentId])
+
+  @@map("guardian_links")
 }
 
 // موافقة ولي الأمر على معالجة بيانات الطفل (قانون 151/2020). النص القانوني بيتراجع مع محامي.
 model Consent {
-  id          String    @id @default(cuid())
+  id          String    @id @default(uuid())
   orgId       String
   guardianId  String
   studentId   String
@@ -409,11 +456,13 @@ model Consent {
 
   @@index([orgId, studentId, kind])
   @@index([guardianId])
+
+  @@map("consents")
 }
 
 // سجل عمليات الاستيراد (للمراجعة). الملف نفسه مش بيتخزن لأن فيه بيانات أطفال.
 model ImportBatch {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   orgId     String
   schoolId  String
   kind      String
@@ -424,4 +473,25 @@ model ImportBatch {
   summary   Json?
 
   @@index([orgId, schoolId])
+
+  @@map("import_batches")
+}
+
+// ربط المؤسسة بمنتج تاني (NAMING.md قسم 5). بيتسجّل من لوحة المالك بموافقته، مش من العميل.
+model ProductLink {
+  id                     String   @id @default(uuid())
+  organizationId         String
+  schoolId               String?
+  product                String // sms | maktbaty
+  externalOrganizationId String
+  externalSchoolId       String?
+  status                 String   @default("active") // active | paused
+  webhookUrl             String
+  createdAt              DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, product, schoolId])
+  @@index([organizationId, product])
+  @@map("product_links")
 }

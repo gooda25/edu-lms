@@ -33,7 +33,7 @@ describe("مين يشوف أنهي طالب", () => {
     const w = await world();
     const t1 = await w.login("t1@x.test");
     const list = await request(app).get("/api/admin/people/students").set(auth(t1));
-    expect(list.body.rows.map((r: any) => r.studentNo).sort()).toEqual(["1", "3"]);
+    expect(list.body.items.map((r: any) => r.studentNo).sort()).toEqual(["1", "3"]);
     expect((await request(app).get(`/api/admin/people/students/${w.ids["1"]}`).set(auth(t1))).status).toBe(200);
     expect((await request(app).get(`/api/admin/people/students/${w.ids["2"]}`).set(auth(t1))).status).toBe(404);
     // المعلم مش بيشوف بيانات اتصال ولي الأمر ولا بيعدّل حالة الطالب
@@ -45,7 +45,7 @@ describe("مين يشوف أنهي طالب", () => {
     expect((await request(app).get("/api/admin/people/students/export.csv").set(auth(t1))).status).toBe(403);
     // شعب المعلم بس
     const secs = await request(app).get("/api/admin/academic/sections").set(auth(t1));
-    expect(secs.body.map((s: any) => s.name)).toEqual(["4/A"]);
+    expect(secs.body.items.map((s: any) => s.name)).toEqual(["4/A"]);
   });
 
   it("الإدارة بتشوف الكل، والرقم القومي مقنّع، وكل عرض بيتسجّل في التدقيق", async () => {
@@ -56,9 +56,9 @@ describe("مين يشوف أنهي طالب", () => {
     expect(d.body.nationalId).toBe("**********4567");
     expect(JSON.stringify(d.body)).not.toContain("30501011234567");
     expect(d.body.guardians.map((g: any) => g.email).sort()).toEqual(["dad@x.test", "mom@x.test"]);
-    const logs = await prisma.auditLog.findMany({ where: { orgId: w.o.orgId, action: { in: ["student.view", "student.list"] } } });
+    const logs = await prisma.auditLog.findMany({ where: { orgId: w.o.orgId, action: { in: ["student.viewed", "student.listed"] } } });
     expect(logs.length).toBe(2);
-    expect(logs.find((l) => l.action === "student.view")?.targetId).toBe(w.ids["1"]);
+    expect(logs.find((l) => l.action === "student.viewed")?.targetId).toBe(w.ids["1"]);
     const csvRes = await request(app).get("/api/admin/people/students/export.csv").set(auth(w.o.token));
     expect(csvRes.text).toContain("منى أحمد");
     expect(csvRes.text).not.toContain("30501011234567");
@@ -82,9 +82,9 @@ describe("مين يشوف أنهي طالب", () => {
     const p3 = await w.login("p3@x.test");
 
     const dadKids = await request(app).get("/api/me/children").set(auth(dad));
-    expect(dadKids.body.map((k: any) => k.name).sort()).toEqual(["عمر أحمد", "منى أحمد"]);
-    expect(dadKids.body.every((k: any) => k.consentRequired && k.unit === null)).toBe(true);
-    expect((await request(app).get("/api/me/children").set(auth(mom))).body.map((k: any) => k.name)).toEqual(["منى أحمد"]);
+    expect(dadKids.body.items.map((k: any) => k.name).sort()).toEqual(["عمر أحمد", "منى أحمد"]);
+    expect(dadKids.body.items.every((k: any) => k.consentRequired && k.unit === null)).toBe(true);
+    expect((await request(app).get("/api/me/children").set(auth(mom))).body.items.map((k: any) => k.name)).toEqual(["منى أحمد"]);
 
     // قبل الموافقة: الاسم بس
     const blocked = await request(app).get(`/api/me/children/${w.ids["1"]}`).set(auth(dad));
@@ -106,7 +106,7 @@ describe("مين يشوف أنهي طالب", () => {
     await request(app).post(`/api/me/children/${w.ids["1"]}/consent`).set(auth(dad)).send({ kind: "data_processing", granted: false });
     expect((await request(app).get(`/api/me/children/${w.ids["1"]}`).set(auth(dad))).status).toBe(403);
     const acts = (await prisma.auditLog.findMany({ where: { orgId: w.o.orgId, action: { startsWith: "consent" } }, orderBy: { at: "asc" } })).map((l) => l.action);
-    expect(acts).toEqual(["consent.grant", "consent.withdraw"]);
+    expect(acts).toEqual(["consent.granted", "consent.withdrawn"]);
     const consent = await prisma.consent.findFirst({ where: { studentId: w.ids["1"] } });
     expect(consent?.version).toBe("unreviewed");
   });
@@ -117,7 +117,7 @@ describe("مين يشوف أنهي طالب", () => {
     const p3 = await prisma.user.findFirst({ where: { orgId: w.o.orgId, email: "p3@x.test" } });
     expect((await request(app).post(`/api/admin/people/students/${w.ids["1"]}/consent`).set(auth(w.o.token)).send({ guardianId: p3!.id, kind: "data_processing", granted: true })).status).toBe(404);
     expect((await request(app).post(`/api/admin/people/students/${w.ids["1"]}/consent`).set(auth(w.o.token)).send({ guardianId: dad!.id, kind: "data_processing", granted: true })).status).toBe(200);
-    const log = await prisma.auditLog.findFirst({ where: { action: "consent.grant" } });
+    const log = await prisma.auditLog.findFirst({ where: { action: "consent.granted" } });
     expect(log?.meta).toMatchObject({ via: "paper" });
   });
 
@@ -148,14 +148,14 @@ describe("حالة الطالب والترقية", () => {
     expect((await request(app).get("/api/me/profile").set(auth(s2))).status).toBe(401);
     expect((await request(app).post("/api/auth/login").send({ orgId: w.o.code, email: e2, password: STRONG })).status).toBe(401);
     void e1;
-    const log = await prisma.auditLog.findFirst({ where: { action: "student.status", targetId: w.ids["2"] } });
+    const log = await prisma.auditLog.findFirst({ where: { action: "student.status_changed", targetId: w.ids["2"] } });
     expect(log?.meta).toMatchObject({ status: "withdrawn", reason: "انتقل لمدرسة أخرى" });
   });
 
   it("ترقية صف كامل لصف تاني (جوه نطاقك بس)", async () => {
     const w = await world();
     const units = await request(app).get("/api/admin/academic/units").set(auth(w.o.token));
-    const g4 = units.body.find((u: any) => u.name === "G4").id;
+    const g4 = units.body.items.find((u: any) => u.name === "G4").id;
     const g5 = (await request(app).post("/api/admin/academic/units").set(auth(w.o.token)).send({ schoolId: w.o.schoolId, kind: "grade", name: "G5" })).body.id;
     const r = await request(app).post("/api/admin/people/students/promote").set(auth(w.o.token)).send({ fromUnitId: g4, toUnitId: g5 });
     expect(r.body.promoted).toBe(3);

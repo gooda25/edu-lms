@@ -10,7 +10,7 @@ trap 'psql "$ADMIN" -qc "DROP DATABASE IF EXISTS $TMP_DB" >/dev/null; rm -f "$DU
 pg_dump --format=custom "$SRC" > "$DUMP"
 psql "$ADMIN" -qc "CREATE DATABASE $TMP_DB"
 pg_restore --no-owner -d "${SRC%/*}/$TMP_DB" "$DUMP"
-for t in Organization School User AuditLog; do
+for t in organizations schools users audit_logs; do
   a=$(psql "$SRC" -tAc "SELECT count(*) FROM \"$t\"")
   b=$(psql "${SRC%/*}/$TMP_DB" -tAc "SELECT count(*) FROM \"$t\"")
   [ "$a" = "$b" ] || { echo "اختلاف في $t: الأصل $a والمسترجع $b"; exit 1; }

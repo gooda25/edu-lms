@@ -39,3 +39,17 @@ export const newOrgCode = () => {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   return Array.from(crypto.randomBytes(8), (b) => alphabet[b % alphabet.length]).join("");
 };
+
+// توقيع الطلبات بين المنتجات وللوحة الأم (NAMING.md): HMAC-SHA256 على "{timestamp}.{METHOD}.{path}.{rawBody}"
+// والوقت Unix ثواني، والمسار من غير query، وسماح ±5 دقايق.
+export const signRequest = (key: string, p: { timestamp: string | number; method: string; path: string; rawBody: string }) =>
+  "sha256=" + hmacHex(key, `${p.timestamp}.${p.method.toUpperCase()}.${p.path}.${p.rawBody}`);
+
+export function verifyRequest(key: string, p: { timestamp: string; method: string; path: string; rawBody: string; signature: string; nowSec?: number }): boolean {
+  if (!/^\d{9,12}$/.test(p.timestamp)) return false;
+  if (Math.abs((p.nowSec ?? Date.now() / 1000) - Number(p.timestamp)) > 300) return false;
+  return safeEqual(signRequest(key, p), p.signature);
+}
+
+// مفتاح توقيع Webhook بين المنتجات: id = معرّف الربط (product_links.id)
+export const integrationWebhookKey = (linkId: string) => crypto.createHmac("sha256", signingSecret()).update("integration-webhook:" + linkId).digest("hex");

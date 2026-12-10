@@ -32,7 +32,7 @@ describe("كلمة المرور المؤقتة وكود المؤسسة", () => {
     const bad = await request(app).post("/api/auth/login").send({ orgId: "ZZZZZZZZ", email: "a@a.test", password: o.password });
     const bad2 = await request(app).post("/api/auth/login").send({ orgId: o.code, email: "a@a.test", password: "wrong" });
     expect(bad.status).toBe(401);
-    expect(bad.body.error).toBe(bad2.body.error);
+    expect(bad.body.error).toEqual(bad2.body.error);
   });
 });
 

@@ -9,7 +9,7 @@ export async function studentWhere(req: Request): Promise<Prisma.StudentProfileW
   const schools = await scopeSchoolIds(req);
   const base = { orgId: u.orgId, schoolId: { in: schools } };
   if (u.permissions.has("student.manage")) return base;
-  if (u.permissions.has("student.read") && ["teacher", "staff"].includes(u.kind))
+  if (u.permissions.has("student.view") && ["teacher", "staff"].includes(u.kind))
     return { ...base, user: { enrollments: { some: { status: "active", section: { OR: [{ staff: { some: { userId: u.id } } }, { parent: { staff: { some: { userId: u.id } } } }] } } } } };
   if (u.kind === "guardian") return { orgId: u.orgId, user: { guardians: { some: { guardianId: u.id } } } };
   if (u.kind === "student") return { orgId: u.orgId, userId: u.id };

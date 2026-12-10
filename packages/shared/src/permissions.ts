@@ -2,19 +2,19 @@
 export const PERMISSIONS = [
   "org.manage",
   "school.manage",
-  "user.read",
+  "user.view",
   "user.manage",
   "role.manage",
-  "audit.read",
+  "audit.view",
   "file.upload",
   "settings.manage",
-  "academic.read",
+  "academic.view",
   "academic.manage",
-  "student.read",
+  "student.view",
   "student.manage",
-  "import.run",
+  "student.import",
   "consent.manage",
-  "self.read",
+  "self.view",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -23,12 +23,12 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: Permissio
   org_admin: { name: "مدير المؤسسة", permissions: [...PERMISSIONS] },
   school_admin: {
     name: "مدير الفرع",
-    permissions: ["user.read", "user.manage", "audit.read", "file.upload", "academic.read", "academic.manage", "student.read", "student.manage", "import.run", "consent.manage"],
+    permissions: ["user.view", "user.manage", "audit.view", "file.upload", "academic.view", "academic.manage", "student.view", "student.manage", "student.import", "consent.manage"],
   },
   // المعلم بيشوف شعبه وطلابها بس (النطاق في الكود مش في الصلاحية)
-  teacher: { name: "معلم", permissions: ["academic.read", "student.read", "file.upload"] },
-  student: { name: "طالب", permissions: ["self.read"] },
-  guardian: { name: "ولي أمر", permissions: ["self.read"] },
+  teacher: { name: "معلم", permissions: ["academic.view", "student.view", "file.upload"] },
+  student: { name: "طالب", permissions: ["self.view"] },
+  guardian: { name: "ولي أمر", permissions: ["self.view"] },
 };
 
 export const PERSON_KINDS = ["staff", "teacher", "student", "guardian"] as const;

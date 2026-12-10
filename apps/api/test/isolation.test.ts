@@ -11,7 +11,7 @@ describe("عزل المؤسسات والفروع", () => {
     const bUser = await makeUser(b, "u@b.test", "school_admin", b.schoolId);
 
     const list = await request(app).get("/api/admin/users").set(auth(a.token));
-    expect(list.body.map((u: any) => u.orgId)).toEqual([a.orgId]);
+    expect(list.body.items.map((u: any) => u.orgId)).toEqual([a.orgId]);
 
     expect((await request(app).get(`/api/admin/users?schoolId=${b.schoolId}`).set(auth(a.token))).status).toBe(403);
     expect((await request(app).post(`/api/admin/users/${bUser.id}/suspend`).set(auth(a.token))).status).toBe(403);
@@ -24,7 +24,7 @@ describe("عزل المؤسسات والفروع", () => {
     expect(create.status).toBe(403);
 
     const aud = await request(app).get("/api/admin/audit").set(auth(a.token));
-    expect(aud.body.every((e: any) => e.orgId === a.orgId)).toBe(true);
+    expect(aud.body.items.every((e: any) => e.orgId === a.orgId)).toBe(true);
   });
 
   it("مدير فرع مقيّد بفرعه جوه نفس المؤسسة", async () => {
@@ -35,7 +35,7 @@ describe("عزل المؤسسات والفروع", () => {
     const t1 = await loginAs(a.orgId, "m1@a.test", br1.password);
 
     const seen = await request(app).get("/api/admin/users").set(auth(t1));
-    expect(seen.body.every((u: any) => u.schoolId === a.schoolId)).toBe(true);
+    expect(seen.body.items.every((u: any) => u.schoolId === a.schoolId)).toBe(true);
     expect((await request(app).post(`/api/admin/users/${br2.id}/suspend`).set(auth(t1))).status).toBe(403);
     expect((await request(app).post("/api/admin/schools").set(auth(t1)).send({ name: "x1" })).status).toBe(403);
     // مدير فرع مينفعش ينشئ مستخدم مستوى مؤسسة أو في فرع تاني

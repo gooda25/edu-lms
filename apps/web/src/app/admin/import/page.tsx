@@ -38,7 +38,7 @@ export default function Import() {
     setErr(null); setBusy(true);
     try {
       const r = await apiUpload<any>(`/admin/import/${kind}?${qs(mode)}`, file, locale);
-      if (mode === "preview" || r._status === 422) { setPreview({ valid: r.valid ?? false, errors: r.errors ?? [], errorCount: r.errorCount ?? 0, summary: r.summary ?? {}, _status: r._status }); setDone(null); }
+      if (mode === "preview" || r.error?.code === "import_validation_failed") { setPreview({ valid: r.valid ?? false, errors: r.errors ?? [], errorCount: r.errorCount ?? 0, summary: r.summary ?? {}, _status: r._status }); setDone(null); }
       else { setDone(r); setPreview(null); setFile(null); }
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }

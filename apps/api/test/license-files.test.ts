@@ -21,7 +21,7 @@ describe("الترخيص والملفات", () => {
     await request(app).put("/api/owner/panel/settings/trial.defaults").set(auth(ot)).send({ value: { features: ["lms.core"], storageMb: 7, days: 14 } });
     const a = await makeOrg("A", "a@a.test");
     const orgs = await request(app).get("/api/owner/panel/orgs").set(auth(ot));
-    const lic = orgs.body.find((o: any) => o.id === a.orgId).license;
+    const lic = orgs.body.items.find((o: any) => o.id === a.orgId).license;
     expect(lic.storageMb).toBe(7);
     expect(lic.features).toEqual(["lms.core"]);
   });

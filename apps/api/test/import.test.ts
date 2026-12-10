@@ -30,9 +30,10 @@ describe("استيراد: معاينة وأخطاء برقم الصف", () => {
     const byRow = Object.fromEntries(r.body.errors.map((e: any) => [e.row, e.field]));
     expect(byRow).toMatchObject({ 3: "studentNo", 4: "name", 5: "g1Email", 6: "birthDate", 7: "nationalId", 8: "unit", 9: "gender" });
     expect(await prisma.user.count({ where: { orgId: o.orgId, kind: { in: ["student", "guardian"] } } })).toBe(0);
-    // commit مع أخطاء = 422 ومفيش حفظ جزئي
+    // commit مع أخطاء = 400 ومفيش حفظ جزئي
     const c = await importFile(o.token, "students", file, "mode=commit&createMissingUnits=1");
-    expect(c.status).toBe(422);
+    expect(c.status).toBe(400);
+    expect(c.body.error.code).toBe("import_validation_failed");
     expect(await prisma.studentProfile.count({ where: { orgId: o.orgId } })).toBe(0);
   });
 

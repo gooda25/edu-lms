@@ -43,10 +43,10 @@ export function Msg({ ok, err }: { ok?: string | null; err?: string | null }) {
 }
 
 const NAV: [string, string, string, string][] = [
-  ["/admin", "الإدارة", "Admin", "user.read"],
-  ["/admin/students", "الطلاب", "Students", "student.read"],
-  ["/admin/academic", "الهيكل الأكاديمي", "Academic", "academic.read"],
-  ["/admin/import", "الاستيراد", "Import", "import.run"],
+  ["/admin", "الإدارة", "Admin", "user.view"],
+  ["/admin/students", "الطلاب", "Students", "student.view"],
+  ["/admin/academic", "الهيكل الأكاديمي", "Academic", "academic.view"],
+  ["/admin/import", "الاستيراد", "Import", "student.import"],
   ["/admin/settings", "إعدادات المؤسسة", "Settings", "org.manage"],
 ];
 

@@ -21,7 +21,7 @@ async function readBody(req: Request): Promise<Buffer> {
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > MAX_UPLOAD) throw new HttpError(413, t("الملف كبير", "File too large", req.locale));
+    if (size > MAX_UPLOAD) throw new HttpError(413, "file_too_large", "الملف كبير", "File too large");
     chunks.push(c as Buffer);
   }
   return Buffer.concat(chunks);
@@ -37,10 +37,10 @@ export async function wouldExceedStorage(orgId: string, extraBytes: number): Pro
 export async function saveUpload(req: Request, schoolId: string) {
   const buf = await readBody(req);
   const mime = sniff(buf);
-  if (!mime) throw new HttpError(415, t("نوع الملف غير مدعوم", "Unsupported file type", req.locale));
+  if (!mime) throw new HttpError(415, "unsupported_file_type", "نوع الملف غير مدعوم", "Unsupported file type");
   const orgId = req.user!.orgId;
   if (await wouldExceedStorage(orgId, buf.length))
-    throw new HttpError(413, t("تجاوزت مساحة التخزين", "Storage quota exceeded", req.locale));
+    throw new HttpError(413, "storage_quota_exceeded", "تجاوزت مساحة التخزين", "Storage quota exceeded");
   const id = crypto.randomUUID();
   // فولدر باسم المدرسة (المعرّف مش اسم من المستخدم عشان ما يبقاش فيه path traversal)
   const rel = path.join(orgId, schoolId, id);

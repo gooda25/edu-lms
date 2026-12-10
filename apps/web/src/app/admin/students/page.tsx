@@ -23,8 +23,8 @@ export default function Students() {
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const r = await api(`/admin/people/students?page=${page}&q=${encodeURIComponent(q)}`, { locale });
-      setRows(r.rows); setTotal(r.total);
+      const r = await api(`/admin/people/students?take=50&skip=${(page - 1) * 50}&q=${encodeURIComponent(q)}`, { locale });
+      setRows(r.items); setTotal(r.total);
     } catch (x: any) { setErr(x.message); }
   }, [page, q, locale]);
   useEffect(() => { if (ready) void load(); }, [ready, load]);

@@ -13,7 +13,7 @@ async function newToken(scopes: string[], extra: object = {}) {
 
 function signedPost(path: string, tk: { token: string; signingKey: string }, body: object, key: string = crypto.randomUUID(), tsOffset = 0, signPath?: string) {
   const raw = JSON.stringify(body);
-  const ts = Date.now() + tsOffset;
+  const ts = Math.floor(Date.now() / 1000) + tsOffset;
   const sig = "sha256=" + crypto.createHmac("sha256", tk.signingKey).update(`${ts}.POST.${signPath ?? path}.${raw}`).digest("hex");
   return request(app).post(path).set(auth(tk.token)).set("x-edu-timestamp", String(ts)).set("idempotency-key", key)
     .set("x-edu-signature", sig).set("content-type", "application/json").send(raw);
@@ -34,7 +34,11 @@ describe("Owner API v1", () => {
     const tk = await newToken(["read"]);
     const t = await request(app).get("/api/owner/v1/tenants").set(auth(tk.token));
     expect(t.status).toBe(200);
-    expect(t.body[0]).toMatchObject({ id: a.orgId, type: "school", users: 1 });
+    expect(t.body.total).toBe(1);
+    expect(t.body.items[0]).toMatchObject({ id: a.orgId, type: "school", users: 1 });
+    expect((await request(app).get(`/api/owner/v1/tenants/${a.orgId}`).set(auth(tk.token))).body).toMatchObject({ id: a.orgId, code: a.code });
+    expect((await request(app).get("/api/owner/v1/tenants/nope").set(auth(tk.token))).body.error.code).toBe("tenant_not_found");
+    expect((await request(app).get("/api/owner/v1/tenants?take=1&skip=1").set(auth(tk.token))).body.items).toEqual([]);
     expect(JSON.stringify(t.body)).not.toMatch(/a@a\.test|email|passwordHash/);
     const u = await request(app).get(`/api/owner/v1/tenants/${a.orgId}/usage`).set(auth(tk.token));
     expect(u.body).toMatchObject({ users: 1, schools: 1, files: 0, storageBytes: 0 });
@@ -52,9 +56,9 @@ describe("Owner API v1", () => {
     const a = await makeOrg("A", "a@a.test");
     const tk = await newToken(["suspend"]);
     const p = `/api/owner/v1/tenants/${a.orgId}/suspend`;
-    const bad = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(Date.now())).set("idempotency-key", "k1-idem-key").set("x-edu-signature", "sha256=00").send({ reason: "تأخر السداد" });
+    const bad = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(Math.floor(Date.now() / 1000))).set("idempotency-key", "k1-idem-key").set("x-edu-signature", "sha256=00").send({ reason: "تأخر السداد" });
     expect(bad.status).toBe(401);
-    expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "k2-idem-key", -10 * 60000)).status).toBe(400);
+    expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "k2-idem-key", -600)).status).toBe(400);
     const ro = await newToken(["read"]);
     expect((await signedPost(p, ro, { reason: "تأخر السداد" })).status).toBe(403);
     expect((await prisma.organization.findUnique({ where: { id: a.orgId } }))?.status).toBe("active");
@@ -64,7 +68,7 @@ describe("Owner API v1", () => {
     expect((await signedPost(p, tk, { reason: "abcd" }, "k5-idem-key")).status).toBe(400);
     // جسم متعدّل بعد التوقيع
     const raw = JSON.stringify({ reason: "سبب أصلي" });
-    const ts = Date.now();
+    const ts = Math.floor(Date.now() / 1000);
     const sig = "sha256=" + crypto.createHmac("sha256", tk.signingKey).update(`${ts}.POST.${p}.${raw}`).digest("hex");
     const tampered = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(ts)).set("idempotency-key", "k3-idem-key").set("x-edu-signature", sig).set("content-type", "application/json").send(JSON.stringify({ reason: "سبب مختلف" }));
     expect(tampered.status).toBe(401);
@@ -80,12 +84,13 @@ describe("Owner API v1", () => {
     // رجّع نشاط يدويًا ثم أعد نفس الأمر: لازم نفس الرد من غير تنفيذ تاني
     await prisma.organization.update({ where: { id: a.orgId }, data: { status: "active" } });
     const again = await signedPost(p, tk, { reason: "تأخر السداد" }, "same-key");
-    expect(again.body).toEqual(ok.body);
+    expect(again.body).toEqual({ ok: true, replay: true, result: ok.body.result });
+    expect(ok.body).toMatchObject({ ok: true, replay: false, result: { status: "suspended" } });
     expect((await prisma.organization.findUnique({ where: { id: a.orgId } }))?.status).toBe("active");
     // نفس المفتاح على مؤسسة تانية = 409
     const b = await makeOrg("B", "b@b.test");
     expect((await signedPost(`/api/owner/v1/tenants/${b.orgId}/suspend`, tk, { reason: "تأخر السداد" }, "same-key")).status).toBe(409);
-    const log = await prisma.auditLog.findFirst({ where: { action: "owner_api.suspend", orgId: a.orgId } });
+    const log = await prisma.auditLog.findFirst({ where: { action: "owner_api.suspended", orgId: a.orgId } });
     expect(log?.meta).toMatchObject({ reason: "تأخر السداد" });
     // مفتاح قصير (أقل من 8 حروف) مرفوض
     expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "short")).status).toBe(400);

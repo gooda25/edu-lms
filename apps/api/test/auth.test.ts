@@ -11,7 +11,10 @@ describe("الدخول والجلسات", () => {
     expect(bad.status).toBe(401);
     const none = await request(app).post("/api/auth/login").send({ orgId: o.orgId, email: "nobody@a.test", password: "x" });
     expect(none.status).toBe(401);
-    expect(none.body.error).toBe(bad.body.error);
+    expect(none.body.error).toEqual(bad.body.error);
+    expect(bad.body.error).toMatchObject({ code: "invalid_credentials" });
+    expect(typeof bad.body.error.ar).toBe("string");
+    expect(typeof bad.body.error.en).toBe("string");
     const me = await request(app).get("/api/auth/me").set(auth(o.token));
     expect(me.status).toBe(200);
   });

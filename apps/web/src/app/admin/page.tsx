@@ -34,8 +34,8 @@ export default function Admin() {
       const me = await api("/auth/me", { locale });
       setMySchool(me.schoolId);
       if (me.schoolId) setNu((n) => ({ ...n, schoolId: me.schoolId }));
-      setUsers(await api("/admin/users", { locale }));
-      try { setSchools(await api("/admin/schools", { locale })); } catch { setSchools([]); }
+      setUsers((await api("/admin/users", { locale })).items);
+      try { setSchools((await api("/admin/schools", { locale })).items); } catch { setSchools([]); }
     } catch (x: any) { setErr(x.message); }
   }, [locale]);
 
@@ -51,7 +51,7 @@ export default function Admin() {
     if (session?.kind !== "user") return;
     api("/auth/me", { locale }).then((me) => { if (me.mustChangePassword) { router.replace("/change-password"); return; } if (["guardian", "student"].includes(me.kind)) { router.replace("/home"); return; } setPerms(me.permissions); setKind(me.kind); void load(); }).catch((x) => setErr(x.message));
   }, [session, locale, load]);
-  useEffect(() => { if (tab === "audit" && session) api("/admin/audit", { locale }).then(setAudit).catch((x) => setErr(x.message)); }, [tab, session, locale]);
+  useEffect(() => { if (tab === "audit" && session) api("/admin/audit", { locale }).then((r) => setAudit(r.items)).catch((x) => setErr(x.message)); }, [tab, session, locale]);
   if (restoring || session?.kind !== "user") return null;
 
   async function addUser(e: React.FormEvent) {

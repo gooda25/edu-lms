@@ -4,6 +4,7 @@ import { t } from "@lms/shared";
 import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { decryptField } from "../core/crypto";
+import { dateOnly, listOf, paging } from "../core/paging";
 import { authUser, HttpError, requirePermission, scopeSchoolIds } from "../core/middleware";
 import { toCsv } from "../core/tabular";
 import { maskNationalId, studentWhere } from "../services/access";
@@ -11,34 +12,34 @@ import { maskNationalId, studentWhere } from "../services/access";
 export const peopleRouter = Router();
 peopleRouter.use(authUser);
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
-const notFound = (req: any) => new HttpError(404, t("غير موجود", "Not found", req.locale));
+const notFound = (req: any) => new HttpError(404, "not_found", "غير موجود", "Not found");
 
 // المعلم بيشوف طلاب شعبه بس. القائمة نفسها بتتسجّل في التدقيق (بيانات أطفال).
-peopleRouter.get("/students", requirePermission("student.read"), wrap(async (req, res) => {
+peopleRouter.get("/students", requirePermission("student.view"), wrap(async (req, res) => {
   const where = await studentWhere(req);
   if (!where) throw notFound(req);
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  const page = Math.max(1, Number(req.query.page) || 1);
+  const { take, skip } = paging(req);
   const full: any = { ...where, ...(q ? { OR: [{ studentNo: { contains: q } }, { user: { name: { contains: q, mode: "insensitive" } } }] } : {}) };
   if (req.query.unitId) full.unitId = String(req.query.unitId);
   const [rows, total] = await Promise.all([
-    prisma.studentProfile.findMany({ where: full, include: { user: { select: { id: true, name: true, email: true, status: true } }, unit: { select: { id: true, name: true } } }, orderBy: { studentNo: "asc" }, skip: (page - 1) * 50, take: 50 }),
+    prisma.studentProfile.findMany({ where: full, include: { user: { select: { id: true, name: true, email: true, status: true } }, unit: { select: { id: true, name: true } } }, orderBy: { studentNo: "asc" }, skip, take }),
     prisma.studentProfile.count({ where: full }),
   ]);
-  await audit(req, { action: "student.list", meta: { count: rows.length, q: q || undefined } });
-  res.json({ total, page, rows: rows.map((r) => ({ id: r.userId, studentNo: r.studentNo, name: r.user.name, email: r.user.email, status: r.status, unit: r.unit, accountStatus: r.user.status })) });
+  await audit(req, { action: "student.listed", meta: { count: rows.length, q: q || undefined } });
+  res.json(listOf(rows.map((r) => ({ id: r.userId, studentNo: r.studentNo, name: r.user.name, email: r.user.email, status: r.status, unit: r.unit, accountStatus: r.user.status })), total));
 }));
 
 peopleRouter.get("/students/export.csv", requirePermission("student.manage"), wrap(async (req, res) => {
   const where = await studentWhere(req);
   if (!where) throw notFound(req);
   const rows = await prisma.studentProfile.findMany({ where, include: { user: { select: { name: true, email: true } }, unit: { select: { name: true } } }, orderBy: { studentNo: "asc" } });
-  await audit(req, { action: "student.export", meta: { count: rows.length } });
+  await audit(req, { action: "student.exported", meta: { count: rows.length } });
   res.setHeader("content-type", "text/csv; charset=utf-8").setHeader("content-disposition", 'attachment; filename="students.csv"');
   res.send(toCsv([["studentNo", "name", "email", "unit", "status"], ...rows.map((r) => [r.studentNo, r.user.name, r.user.email, r.unit?.name ?? "", r.status])]));
 }));
 
-peopleRouter.get("/students/:id", requirePermission("student.read"), wrap(async (req, res) => {
+peopleRouter.get("/students/:id", requirePermission("student.view"), wrap(async (req, res) => {
   const where = await studentWhere(req);
   if (!where) throw notFound(req);
   const p = await prisma.studentProfile.findFirst({ where: { AND: [where, { userId: req.params.id }] }, include: { user: { select: { id: true, name: true, email: true, phone: true } }, unit: true } });
@@ -48,9 +49,9 @@ peopleRouter.get("/students/:id", requirePermission("student.read"), wrap(async 
     prisma.enrollment.findMany({ where: { studentId: p.userId, status: "active" }, include: { section: { include: { course: true, term: true } } } }),
   ]);
   const canSeeContacts = req.user.permissions.has("student.manage");
-  await audit(req, { action: "student.view", schoolId: p.schoolId, targetType: "Student", targetId: p.userId });
+  await audit(req, { action: "student.viewed", schoolId: p.schoolId, targetType: "Student", targetId: p.userId });
   res.json({
-    id: p.userId, studentNo: p.studentNo, name: p.user.name, email: p.user.email, status: p.status, gender: p.gender, birthDate: p.birthDate, unit: p.unit ? { id: p.unit.id, name: p.unit.name } : null,
+    id: p.userId, studentNo: p.studentNo, name: p.user.name, email: p.user.email, status: p.status, gender: p.gender, birthDate: dateOnly(p.birthDate), unit: p.unit ? { id: p.unit.id, name: p.unit.name } : null,
     // الرقم القومي مقنّع دايمًا، وبيانات الاتصال بولي الأمر للإدارة بس
     nationalId: p.nationalIdEnc ? maskNationalId(decryptField(p.nationalIdEnc)) : null,
     guardians: guardians.map((g) => ({ id: g.guardian.id, name: g.guardian.name, relation: g.relation, isPrimary: g.isPrimary, ...(canSeeContacts ? { email: g.guardian.email, phone: g.guardian.phone } : {}) })),
@@ -73,7 +74,7 @@ peopleRouter.post("/students/:id/status", requirePermission("student.manage"), w
     } else await tx.user.update({ where: { id: p.userId }, data: { status: "active" } });
   });
   if (b.status !== "active" && b.status !== "graduated") await prisma.refreshToken.updateMany({ where: { userId: p.userId, revokedAt: null }, data: { revokedAt: new Date() } });
-  await audit(req, { action: "student.status", schoolId: p.schoolId, targetType: "Student", targetId: p.userId, meta: { status: b.status, reason: b.reason } });
+  await audit(req, { action: "student.status_changed", schoolId: p.schoolId, targetType: "Student", targetId: p.userId, meta: { status: b.status, reason: b.reason } });
   res.json({ ok: true });
 }));
 
@@ -85,9 +86,9 @@ peopleRouter.post("/students/promote", requirePermission("student.manage"), wrap
     prisma.unit.findFirst({ where: { id: b.fromUnitId, orgId: req.user.orgId, schoolId: { in: ids } } }),
     prisma.unit.findFirst({ where: { id: b.toUnitId, orgId: req.user.orgId, schoolId: { in: ids } } }),
   ]);
-  if (!from || !to || from.schoolId !== to.schoolId) throw new HttpError(400, t("الصفان غير صالحين", "Invalid grades", req.locale));
+  if (!from || !to || from.schoolId !== to.schoolId) throw new HttpError(400, "bad_request", "الصفان غير صالحين", "Invalid grades");
   const r = await prisma.studentProfile.updateMany({ where: { orgId: req.user.orgId, schoolId: from.schoolId, unitId: from.id, status: "active" }, data: { unitId: to.id } });
-  await audit(req, { action: "student.promote", schoolId: from.schoolId, targetType: "Unit", targetId: from.id, meta: { to: to.id, count: r.count } });
+  await audit(req, { action: "student.promoted", schoolId: from.schoolId, targetType: "Unit", targetId: from.id, meta: { to: to.id, count: r.count } });
   res.json({ promoted: r.count });
 }));
 
@@ -110,5 +111,5 @@ export async function setConsent(req: any, orgId: string, guardianId: string, st
     await tx.consent.updateMany({ where: { orgId, guardianId, studentId, kind, withdrawnAt: null }, data: { withdrawnAt: new Date() } });
     if (granted) await tx.consent.create({ data: { orgId, guardianId, studentId, kind, version, ip: req.ip } });
   });
-  await audit(req, { action: granted ? "consent.grant" : "consent.withdraw", orgId, targetType: "Student", targetId: studentId, meta: { guardianId, kind, version, via } });
+  await audit(req, { action: granted ? "consent.granted" : "consent.withdrawn", orgId, targetType: "Student", targetId: studentId, meta: { guardianId, kind, version, via } });
 }

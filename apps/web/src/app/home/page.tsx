@@ -20,7 +20,7 @@ export default function Home() {
   const load = useCallback(async () => {
     if (!me) return;
     try {
-      if (me.kind === "guardian") setKids(await api("/me/children", { locale }));
+      if (me.kind === "guardian") setKids((await api("/me/children", { locale })).items);
       else if (me.kind === "student") setSelf(await api("/me/profile", { locale }));
     } catch (x: any) { setErr(x.message); }
   }, [me, locale]);

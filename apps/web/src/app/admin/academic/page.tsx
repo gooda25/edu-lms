@@ -34,8 +34,8 @@ export default function Academic() {
     setErr(null);
     try {
       const [yy, uu, cc, ss] = await Promise.all([api("/admin/academic/years", { locale }), api("/admin/academic/units", { locale }), api("/admin/academic/courses", { locale }), api("/admin/academic/sections", { locale })]);
-      setYears(yy); setUnits(uu); setCourses(cc); setSections(ss);
-      try { setSchools(await api("/admin/schools", { locale })); } catch { setSchools([]); }
+      setYears(yy.items); setUnits(uu.items); setCourses(cc.items); setSections(ss.items);
+      try { setSchools((await api("/admin/schools", { locale })).items); } catch { setSchools([]); }
       try { const p = await api("/admin/academic/presets", { locale }); setPreset((x) => ({ ...x, presets: Object.keys(p) })); } catch { /* مدير الفرع */ }
     } catch (x: any) { setErr(x.message); }
   }, [locale]);

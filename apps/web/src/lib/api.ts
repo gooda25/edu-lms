@@ -1,7 +1,13 @@
 import { getSession } from "./session";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code = "error") { super(message); }
+}
+
+// الخطأ الموحد { error: { code, ar, en } }: بنعرض لغة المستخدم
+function toError(res: Response, data: any, locale: string) {
+  const e = data?.error;
+  return new ApiError(res.status, (locale === "en" ? e?.en : e?.ar) ?? e?.en ?? "error", e?.code ?? "error");
 }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; locale?: string; token?: string } = {}): Promise<T> {
@@ -18,7 +24,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "error");
+  if (!res.ok) throw toError(res, data, opts.locale ?? "ar");
   return data as T;
 }
 
@@ -34,7 +40,8 @@ export async function apiUpload<T = any>(path: string, file: File, locale = "ar"
     body: file,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok && res.status !== 422) throw new ApiError(res.status, data.error ?? "error");
+  // فشل التحقق من ملف الاستيراد بيرجع 400 ومعاه قايمة الأخطاء برقم الصف، فبنرجّعه للشاشة
+  if (!res.ok && !(data?.error?.code === "import_validation_failed")) throw toError(res, data, locale);
   return { ...data, _status: res.status } as T;
 }
 
@@ -42,7 +49,7 @@ export async function apiUpload<T = any>(path: string, file: File, locale = "ar"
 export async function apiDownload(path: string, filename: string, locale = "ar") {
   const s = getSession();
   const res = await fetch("/api" + path, { headers: { "accept-language": locale, "x-requested-with": "lms", ...(s?.kind === "user" ? { authorization: `Bearer ${s.token}` } : {}) } });
-  if (!res.ok) throw new ApiError(res.status, "download failed");
+  if (!res.ok) throw new ApiError(res.status, locale === "en" ? "Download failed" : "تعذّر التنزيل");
   saveBlob(await res.blob(), filename);
 }
 export function saveBlob(blob: Blob, filename: string) {
