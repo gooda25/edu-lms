@@ -17,7 +17,9 @@ export function TopBar({ title }: { title: string }) {
     let on = true;
     const tick = () => api("/me/notifications?take=1&unread=1", { locale }).then((r) => on && setUnread(r.unread)).catch(() => {});
     tick(); const id = setInterval(tick, 60000);
-    return () => { on = false; clearInterval(id); };
+    // صفحة الإشعارات بتبلّغ بعد أي تعليم كمقروء، فالعدّاد يتحدّث فورًا
+    window.addEventListener("lms:notifications-changed", tick);
+    return () => { on = false; clearInterval(id); window.removeEventListener("lms:notifications-changed", tick); };
   }, [session, locale]);
   return (
     <header className="topbar">

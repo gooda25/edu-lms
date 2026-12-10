@@ -20,6 +20,7 @@ export default function Notifications() {
 
   const load = useCallback(async () => {
     try {
+      window.dispatchEvent(new Event("lms:notifications-changed"));
       const r = await api("/me/notifications?take=50", { locale });
       setItems(r.items); setUnread(r.unread);
       setPrefs(await api("/me/notification-preferences", { locale }));

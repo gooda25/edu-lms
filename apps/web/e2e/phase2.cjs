@@ -48,7 +48,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await gp.fill("#org", code); await gp.fill("#em", dad[2]); await gp.fill("#pw", dad[3]); await gp.click("button.primary");
   await gp.waitForSelector("#cpc"); await gp.fill("#cpc", dad[3]); await gp.fill("#cpn", "Dad-new-pass-123"); await gp.click("button.primary");
   await gp.waitForSelector("text=أبنائي");
-  await gp.locator(".card:has-text('منى أحمد') input[type=checkbox]").check();
+  await gp.locator(".card:has-text('منى أحمد') input[type=checkbox]").click(); // بيتحدّث بعد رد السيرفر
   await gp.waitForFunction(() => document.querySelectorAll(".card input[type=checkbox]:checked").length >= 1);
   console.log("OK guardian consented to external messages");
 
