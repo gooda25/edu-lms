@@ -10,6 +10,8 @@ datasource db {
 // مؤسسة = العميل (مدرسة أو جامعة أو مجموعة). الفرع/الحرم = School.
 model Organization {
   id              String   @id @default(cuid())
+  // كود قصير للدخول (بدل المعرّف الطويل)
+  code            String   @unique
   name            String
   institutionType String   @default("school") // school | university | institute
   country         String   @default("EG")

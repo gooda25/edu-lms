@@ -1,7 +1,8 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { usePrefs } from "@/lib/prefs";
-import { setSession } from "@/lib/session";
+import { api } from "@/lib/api";
+import { getSession, setSession } from "@/lib/session";
 import { useSession } from "@/lib/useSession";
 
 export function TopBar({ title }: { title: string }) {
@@ -14,7 +15,11 @@ export function TopBar({ title }: { title: string }) {
       <span className="spacer" />
       <button onClick={() => setLocale(locale === "ar" ? "en" : "ar")} aria-label={t("تبديل اللغة", "Switch language")}>{locale === "ar" ? "EN" : "عربي"}</button>
       <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={t("تبديل المظهر", "Switch theme")}>{theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")}</button>
-      {session && <button onClick={() => setSession(null)}>{t("خروج", "Sign out")}</button>}
+      {session && <button onClick={async () => {
+        const path = getSession()?.kind === "owner" ? "/owner/panel/logout" : "/auth/logout";
+        try { await api(path, { method: "POST", body: {} }); } catch { /* الخروج المحلي يكمل حتى لو الطلب فشل */ }
+        setSession(null);
+      }}>{t("خروج", "Sign out")}</button>}
     </header>
   );
 }

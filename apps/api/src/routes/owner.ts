@@ -2,10 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { SYSTEM_ROLES, t } from "@lms/shared";
 import { audit } from "../core/audit";
-import { LOCK_MINUTES, MAX_FAILED_LOGINS } from "../core/config";
+import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, OWNER_COOKIE, OWNER_SESSION_SEC } from "../core/config";
 import { prisma } from "../core/db";
 import { authOwner, authOwnerSetup, HttpError } from "../core/middleware";
-import { checkTotp, hashPassword, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
+import { checkTotp, hashPassword, newOrgCode, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
 
 export const ownerRouter = Router();
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
@@ -35,8 +35,13 @@ ownerRouter.post("/login", wrap(async (req, res) => {
   }
   await prisma.platformAdmin.update({ where: { id: a.id }, data: { failedLogins: 0, lockedUntil: null } });
   await audit(req, { action: "owner.login", actorId: a.id, actorType: "owner" });
-  res.json({ accessToken: signAccess({ sub: a.id, kind: "owner" }) });
+  // جلسة المالك في كوكي httpOnly (مش بتتشاف من JS)
+  const accessToken = signAccess({ sub: a.id, kind: "owner" });
+  res.cookie(OWNER_COOKIE, accessToken, { httpOnly: true, sameSite: "strict", secure: isProd(), path: "/api/owner/panel", maxAge: OWNER_SESSION_SEC * 1000 });
+  res.json({ ok: true, accessToken });
 }));
+
+ownerRouter.post("/logout", (_req, res) => { res.clearCookie(OWNER_COOKIE, { path: "/api/owner/panel" }); res.json({ ok: true }); });
 
 ownerRouter.post("/2fa/setup", authOwnerSetup, wrap(async (req, res) => {
   const secret = newTotpSecret();
@@ -54,6 +59,7 @@ ownerRouter.post("/2fa/enable", authOwnerSetup, wrap(async (req, res) => {
 }));
 
 ownerRouter.use(authOwner);
+ownerRouter.get("/me", (req, res) => res.json({ id: req.owner!.id }));
 
 ownerRouter.get("/orgs", wrap(async (_req, res) => {
   res.json(await prisma.organization.findMany({ include: { license: true, _count: { select: { schools: true, users: true } } } }));
@@ -80,6 +86,7 @@ ownerRouter.post("/orgs", wrap(async (req, res) => {
   const out = await prisma.$transaction(async (tx) => {
     const org = await tx.organization.create({
       data: {
+        code: newOrgCode(),
         name: b.name, institutionType: b.institutionType, country: b.country, timezone: b.timezone, isDemo: b.isDemo ?? false,
         license: { create: { plan: "trial", features: d.features ?? [], maxStudents: d.maxStudents ?? null, storageMb: d.storageMb ?? null, expiresAt: d.days ? new Date(Date.now() + d.days * 864e5) : null } },
       },
@@ -96,7 +103,7 @@ ownerRouter.post("/orgs", wrap(async (req, res) => {
     return { org, school, admin };
   });
   await audit(req, { action: "org.create", orgId: out.org.id, targetType: "Organization", targetId: out.org.id });
-  res.status(201).json({ orgId: out.org.id, schoolId: out.school.id, adminId: out.admin.id, initialPassword: password });
+  res.status(201).json({ orgId: out.org.id, code: out.org.code, schoolId: out.school.id, adminId: out.admin.id, initialPassword: password });
 }));
 
 ownerRouter.put("/orgs/:id/license", wrap(async (req, res) => {

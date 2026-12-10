@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { pickLocale, t, type Permission } from "@lms/shared";
 import { prisma } from "./db";
+import { OWNER_COOKIE } from "./config";
 import { verifyAccess } from "./security";
 
 export type AuthUser = {
@@ -9,6 +10,7 @@ export type AuthUser = {
   schoolId: string | null;
   permissions: Set<string>;
   locale: "ar" | "en";
+  mustChangePw: boolean;
 };
 
 declare module "express-serve-static-core" {
@@ -35,6 +37,12 @@ function bearer(req: Request): string | null {
   return h?.startsWith("Bearer ") ? h.slice(7) : null;
 }
 
+// الكوكي بيتبعت أوتوماتيك من المتصفح، فأي طلب بيغيّر حاجة بالكوكي لازم معاه ترويسة مخصوصة (حماية CSRF فوق SameSite=Strict)
+export function requireCsrfHeader(req: Request) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.header("x-requested-with") !== "lms")
+    throw new HttpError(403, t("طلب غير صالح", "Invalid request", req.locale));
+}
+
 export async function authUser(req: Request, _res: Response, next: NextFunction) {
   try {
     const tok = bearer(req);
@@ -49,7 +57,11 @@ export async function authUser(req: Request, _res: Response, next: NextFunction)
     if (!u || u.status !== "active" || u.org.status !== "active")
       throw new HttpError(401, t("الحساب غير مفعّل", "Account disabled", req.locale));
     const permissions = new Set(u.roles.flatMap((r) => r.role.permissions));
-    req.user = { id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions, locale: u.locale as "ar" | "en" };
+    req.user = { id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions, locale: u.locale as "ar" | "en", mustChangePw: u.mustChangePw };
+    // كلمة المرور المؤقتة: مفيش غير تغييرها (ومعرفة الحالة) لحد ما تتغيّر
+    const allowed = ["/api/auth/me", "/api/auth/change-password"];
+    if (u.mustChangePw && !allowed.includes(req.originalUrl.split("?")[0]!))
+      throw new HttpError(403, t("يجب تغيير كلمة المرور أولًا", "Password change required", req.locale));
     next();
   } catch (e) { next(e); }
 }
@@ -61,7 +73,11 @@ export const authOwnerSetup = ownerAuth("owner_setup");
 function ownerAuth(kind: "owner" | "owner_setup") {
   return async (req: Request, _res: Response, next: NextFunction) => {
   try {
-    const tok = bearer(req);
+    let tok = bearer(req);
+    if (!tok && kind === "owner") {
+      tok = (req.cookies?.[OWNER_COOKIE] as string | undefined) ?? null;
+      if (tok) requireCsrfHeader(req);
+    }
     if (!tok) throw new HttpError(401, t("غير مصرّح", "Unauthorized", req.locale));
     let claims;
     try { claims = verifyAccess(tok); } catch { throw new HttpError(401, t("جلسة غير صالحة", "Invalid session", req.locale)); }

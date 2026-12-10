@@ -24,7 +24,7 @@ function OwnerLogin() {
         // 2FA إجباري: التوكن ده يفتح الإعداد بس
         const s = await api("/owner/panel/2fa/setup", { method: "POST", body: {}, locale, token: r.setupToken });
         setSetupState({ token: r.setupToken, secret: s.secret });
-      } else setSession({ kind: "owner", token: r.accessToken });
+      } else setSession({ kind: "owner" });
     } catch (x: any) { setErr(x.message); }
   }
   async function enable(e: React.FormEvent) {
@@ -72,6 +72,7 @@ export default function Owner() {
   const [settings, setSettings] = useState<{ key: string; value: unknown }[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [no, setNo] = useState({ name: "", institutionType: "school", country: "EG", adminEmail: "", adminName: "" });
   const [lic, setLic] = useState<{ id: string; features: string; storageMb: string; days: string } | null>(null);
   const [nt, setNt] = useState({ name: "", scopes: ["read"] as string[] });
@@ -87,6 +88,13 @@ export default function Owner() {
   }, [locale]);
   useEffect(() => { if (session?.kind === "owner") void load(); }, [session, load]);
 
+  // استعادة جلسة المالك من الكوكي بعد إعادة تحميل الصفحة
+  useEffect(() => {
+    if (session) { setRestoring(false); return; }
+    api("/owner/panel/me", { locale }).then(() => setSession({ kind: "owner" })).catch(() => {}).finally(() => setRestoring(false));
+  }, [session, locale]);
+
+  if (restoring && !session) return null;
   if (session?.kind !== "owner") return (<><TopBar title={t("لوحة المالك", "Owner panel")} /><OwnerLogin /></>);
 
   const run = async (fn: () => Promise<void>) => { setErr(null); setOk(null); try { await fn(); await load(); } catch (x: any) { setErr(x.message); } };
@@ -107,7 +115,7 @@ export default function Owner() {
         {tab === "orgs" && (<>
           <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
             const r = await api("/owner/panel/orgs", { body: no, locale });
-            setOk(t(`تم الإنشاء. كود المؤسسة: ${r.orgId}. كلمة المرور المؤقتة (مرة واحدة): ${r.initialPassword}`, `Created. Institution code: ${r.orgId}. Temporary password (once): ${r.initialPassword}`));
+            setOk(t(`تم الإنشاء. كود المؤسسة: ${r.code}. كلمة المرور المؤقتة (مرة واحدة): ${r.initialPassword}`, `Created. Institution code: ${r.code}. Temporary password (once): ${r.initialPassword}`));
           }); }}>
             <h3>{t("مؤسسة جديدة", "New institution")}</h3>
             <div className="grid2">
@@ -128,7 +136,7 @@ export default function Owner() {
           <div className="card table-wrap"><table>
             <thead><tr><th>{t("الاسم", "Name")}</th><th>{t("الكود", "Code")}</th><th>{t("المستخدمون", "Users")}</th><th>{t("الباقة", "Plan")}</th><th>{t("الحالة", "Status")}</th><th /></tr></thead>
             <tbody>{orgs.map((o) => (
-              <tr key={o.id}><td>{o.name}</td><td dir="ltr">{o.id}</td><td>{o._count.users}</td><td>{o.license?.plan ?? "-"}</td>
+              <tr key={o.id}><td>{o.name}</td><td dir="ltr">{(o as Org & { code: string }).code}</td><td>{o._count.users}</td><td>{o.license?.plan ?? "-"}</td>
                 <td>{o.status === "active" ? t("نشط", "Active") : t("موقوف", "Suspended")}</td>
                 <td className="row">
                   <button onClick={() => setLic({ id: o.id, features: (o.license?.features ?? []).join(","), storageMb: String(o.license?.storageMb ?? ""), days: "" })}>{t("الترخيص", "License")}</button>

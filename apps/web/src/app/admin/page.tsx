@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { setSession } from "@/lib/session";
 import { HelpTip, Msg, TopBar } from "@/components";
 import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
@@ -14,7 +15,11 @@ export default function Admin() {
   const { t, locale } = usePrefs();
   const router = useRouter();
   const session = useSession();
-  const [tab, setTab] = useState<"users" | "schools">("users");
+  const [tab, setTab] = useState<"users" | "schools" | "audit">("users");
+  const [restoring, setRestoring] = useState(true);
+  const [mustChange, setMustChange] = useState(false);
+  const [audit, setAudit] = useState<{ id: string; at: string; action: string; actorId: string | null; targetType: string | null }[]>([]);
+  const [cp, setCp] = useState({ current: "", next: "" });
   const [users, setUsers] = useState<U[]>([]);
   const [schools, setSchools] = useState<S[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -33,8 +38,44 @@ export default function Admin() {
     } catch (x: any) { setErr(x.message); }
   }, [locale]);
 
-  useEffect(() => { if (!session) router.replace("/login"); else void load(); }, [session, router, load]);
-  if (!session) return null;
+  // بعد إعادة تحميل الصفحة: نستعيد الجلسة من كوكي الـrefresh قبل ما نحوّل للدخول
+  useEffect(() => {
+    if (session) { setRestoring(false); return; }
+    api("/auth/refresh", { method: "POST", body: {}, locale })
+      .then((r) => setSession({ kind: "user", token: r.accessToken }))
+      .catch(() => router.replace("/login"))
+      .finally(() => setRestoring(false));
+  }, [session, router, locale]);
+  useEffect(() => {
+    if (session?.kind !== "user") return;
+    api("/auth/me", { locale }).then((me) => { setMustChange(me.mustChangePassword); if (!me.mustChangePassword) void load(); }).catch((x) => setErr(x.message));
+  }, [session, locale, load]);
+  useEffect(() => { if (tab === "audit" && session) api("/admin/audit", { locale }).then(setAudit).catch((x) => setErr(x.message)); }, [tab, session, locale]);
+  if (restoring || session?.kind !== "user") return null;
+
+  async function changePassword(e: React.FormEvent) {
+    e.preventDefault(); setErr(null);
+    try {
+      const r = await api("/auth/change-password", { body: cp, locale });
+      setSession({ kind: "user", token: r.accessToken }); setMustChange(false); setCp({ current: "", next: "" });
+    } catch (x: any) { setErr(x.message); }
+  }
+  if (mustChange) return (
+    <>
+      <TopBar title={t("لوحة الإدارة", "Admin")} />
+      <main className="container">
+        <form className="card" onSubmit={changePassword} style={{ maxWidth: 440, margin: "0 auto" }}>
+          <h2>{t("تغيير كلمة المرور", "Change password")} <HelpTip>{t("كلمة المرور المؤقتة تُستخدم مرة واحدة. اختر كلمة من 10 أحرف على الأقل.", "The temporary password is single use. Choose one with at least 10 characters.")}</HelpTip></h2>
+          <label htmlFor="cpc">{t("كلمة المرور الحالية", "Current password")}</label>
+          <input id="cpc" type="password" required value={cp.current} onChange={(e) => setCp({ ...cp, current: e.target.value })} autoComplete="current-password" />
+          <label htmlFor="cpn">{t("كلمة المرور الجديدة", "New password")}</label>
+          <input id="cpn" type="password" required minLength={10} value={cp.next} onChange={(e) => setCp({ ...cp, next: e.target.value })} autoComplete="new-password" />
+          <Msg err={err} />
+          <p><button className="primary">{t("حفظ", "Save")}</button></p>
+        </form>
+      </main>
+    </>
+  );
 
   async function addUser(e: React.FormEvent) {
     e.preventDefault(); setErr(null); setOk(null);
@@ -62,6 +103,7 @@ export default function Admin() {
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === "users"} onClick={() => setTab("users")}>{t("المستخدمون", "Users")}</button>
           <button role="tab" aria-selected={tab === "schools"} onClick={() => setTab("schools")}>{t("الفروع", "Branches")}</button>
+          <button role="tab" aria-selected={tab === "audit"} onClick={() => setTab("audit")}>{t("سجل التدقيق", "Audit log")}</button>
         </div>
         <Msg err={err} ok={ok} />
         {tab === "users" && (<>
@@ -90,6 +132,11 @@ export default function Admin() {
                 <td>{u.status === "active" && <button className="danger" onClick={() => suspend(u.id)}>{t("إيقاف", "Suspend")}</button>}</td></tr>
             ))}</tbody></table></div>
         </>)}
+        {tab === "audit" && (
+          <div className="card table-wrap"><table>
+            <thead><tr><th>{t("الوقت", "Time")}</th><th>{t("الإجراء", "Action")}</th><th>{t("الهدف", "Target")}</th></tr></thead>
+            <tbody>{audit.map((a) => <tr key={a.id}><td>{new Date(a.at).toLocaleString(locale)}</td><td dir="ltr">{a.action}</td><td dir="ltr">{a.targetType ?? "-"}</td></tr>)}</tbody></table></div>
+        )}
         {tab === "schools" && (<>
           <form className="card row" onSubmit={addSchool}>
             <input aria-label={t("اسم الفرع", "Branch name")} placeholder={t("اسم الفرع", "Branch name")} required minLength={2} value={ns} onChange={(e) => setNs(e.target.value)} style={{ flex: 1 }} />

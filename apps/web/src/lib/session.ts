@@ -1,7 +1,7 @@
-// الجلسة في الذاكرة بس (مفيش تخزين في المتصفح): إعادة تحميل الصفحة = دخول جديد.
-// ده مقصود للمرحلة 0؛ الكوكي httpOnly ييجي مع جلسات الويب الكاملة.
+// الـaccess token في الذاكرة بس. الجلسة الدايمة في كوكي httpOnly بيحطه السيرفر،
+// فبعد إعادة التحميل بنستعيد الجلسة من الكوكي (refresh للمستخدم، /me للمالك).
 type Listener = () => void;
-export type Session = { kind: "user" | "owner"; token: string; refresh?: string } | null;
+export type Session = { kind: "user"; token: string } | { kind: "owner" } | null;
 
 let current: Session = null;
 const listeners = new Set<Listener>();

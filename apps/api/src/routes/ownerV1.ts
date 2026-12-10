@@ -40,7 +40,7 @@ ownerV1Router.get("/health", scope("read"), wrap(async (_req, res) => {
 }));
 
 const tenantOut = (o: any) => ({
-  id: o.id, name: o.name, type: o.institutionType, country: o.country, status: o.status,
+  id: o.id, code: o.code, name: o.name, type: o.institutionType, country: o.country, status: o.status,
   license: o.license ? { plan: o.license.plan, features: o.license.features, expiresAt: o.license.expiresAt } : null,
   users: o._count.users,
 });

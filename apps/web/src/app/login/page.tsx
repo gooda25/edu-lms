@@ -18,7 +18,7 @@ export default function Login() {
     setErr(null); setBusy(true);
     try {
       const r = await api("/auth/login", { body: { ...f, totp: f.totp || undefined }, locale });
-      setSession({ kind: "user", token: r.accessToken, refresh: r.refreshToken });
+      setSession({ kind: "user", token: r.accessToken });
       router.push("/admin");
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }
@@ -28,9 +28,9 @@ export default function Login() {
       <TopBar title={t("تسجيل الدخول", "Sign in")} />
       <main className="container">
         <form className="card" onSubmit={submit} style={{ maxWidth: 440, margin: "0 auto" }}>
-          <h2>{t("دخول المؤسسة", "Institution sign in")} <HelpTip>{t("كود المؤسسة تستلمه من إدارة المنصة مع بيانات الدخول.", "You receive the institution code with your sign-in details.")}</HelpTip></h2>
+          <h2>{t("دخول المؤسسة", "Institution sign in")} <HelpTip>{t("كود المؤسسة من 8 حروف، تستلمه من إدارة المنصة مع بيانات الدخول.", "The 8-character institution code comes with your sign-in details.")}</HelpTip></h2>
           <label htmlFor="org">{t("كود المؤسسة", "Institution code")}</label>
-          <input id="org" required value={f.orgId} onChange={(e) => setF({ ...f, orgId: e.target.value })} autoComplete="organization" />
+          <input id="org" required value={f.orgId} onChange={(e) => setF({ ...f, orgId: e.target.value })} autoComplete="organization" maxLength={36} dir="ltr" />
           <label htmlFor="em">{t("البريد الإلكتروني", "Email")}</label>
           <input id="em" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="username" />
           <label htmlFor="pw">{t("كلمة المرور", "Password")}</label>

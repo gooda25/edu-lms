@@ -31,3 +31,9 @@ export const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+
+// كود المؤسسة: 8 حروف من غير الملتبس (0/O و1/I)، بيتكتب بسهولة على الموبايل
+export const newOrgCode = () => {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(crypto.randomBytes(8), (b) => alphabet[b % alphabet.length]).join("");
+};
