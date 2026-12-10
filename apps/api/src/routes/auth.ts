@@ -139,7 +139,7 @@ authRouter.post("/2fa/enable", authUser, wrap(async (req, res) => {
 
 authRouter.get("/me", authUser, (req, res) => {
   const u = req.user!;
-  res.json({ id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions: [...u.permissions], locale: u.locale, mustChangePassword: u.mustChangePw });
+  res.json({ id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions: [...u.permissions], locale: u.locale, kind: u.kind, mustChangePassword: u.mustChangePw });
 });
 
 // تغيير كلمة المرور: بيلغي كل الجلسات القديمة وبيرجّع جلسة جديدة

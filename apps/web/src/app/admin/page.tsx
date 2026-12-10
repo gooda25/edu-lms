@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { setSession } from "@/lib/session";
-import { HelpTip, Msg, TopBar } from "@/components";
+import { AdminNav, HelpTip, Msg, TopBar } from "@/components";
 import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { useSession } from "@/lib/useSession";
@@ -17,9 +17,10 @@ export default function Admin() {
   const session = useSession();
   const [tab, setTab] = useState<"users" | "schools" | "audit">("users");
   const [restoring, setRestoring] = useState(true);
-  const [mustChange, setMustChange] = useState(false);
+  const [perms, setPerms] = useState<string[]>([]);
+  const [kind, setKind] = useState("staff");
   const [audit, setAudit] = useState<{ id: string; at: string; action: string; actorId: string | null; targetType: string | null }[]>([]);
-  const [cp, setCp] = useState({ current: "", next: "" });
+
   const [users, setUsers] = useState<U[]>([]);
   const [schools, setSchools] = useState<S[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -48,34 +49,10 @@ export default function Admin() {
   }, [session, router, locale]);
   useEffect(() => {
     if (session?.kind !== "user") return;
-    api("/auth/me", { locale }).then((me) => { setMustChange(me.mustChangePassword); if (!me.mustChangePassword) void load(); }).catch((x) => setErr(x.message));
+    api("/auth/me", { locale }).then((me) => { if (me.mustChangePassword) { router.replace("/change-password"); return; } if (["guardian", "student"].includes(me.kind)) { router.replace("/home"); return; } setPerms(me.permissions); setKind(me.kind); void load(); }).catch((x) => setErr(x.message));
   }, [session, locale, load]);
   useEffect(() => { if (tab === "audit" && session) api("/admin/audit", { locale }).then(setAudit).catch((x) => setErr(x.message)); }, [tab, session, locale]);
   if (restoring || session?.kind !== "user") return null;
-
-  async function changePassword(e: React.FormEvent) {
-    e.preventDefault(); setErr(null);
-    try {
-      const r = await api("/auth/change-password", { body: cp, locale });
-      setSession({ kind: "user", token: r.accessToken }); setMustChange(false); setCp({ current: "", next: "" });
-    } catch (x: any) { setErr(x.message); }
-  }
-  if (mustChange) return (
-    <>
-      <TopBar title={t("لوحة الإدارة", "Admin")} />
-      <main className="container">
-        <form className="card" onSubmit={changePassword} style={{ maxWidth: 440, margin: "0 auto" }}>
-          <h2>{t("تغيير كلمة المرور", "Change password")} <HelpTip>{t("كلمة المرور المؤقتة تُستخدم مرة واحدة. اختر كلمة من 10 أحرف على الأقل.", "The temporary password is single use. Choose one with at least 10 characters.")}</HelpTip></h2>
-          <label htmlFor="cpc">{t("كلمة المرور الحالية", "Current password")}</label>
-          <input id="cpc" type="password" required value={cp.current} onChange={(e) => setCp({ ...cp, current: e.target.value })} autoComplete="current-password" />
-          <label htmlFor="cpn">{t("كلمة المرور الجديدة", "New password")}</label>
-          <input id="cpn" type="password" required minLength={10} value={cp.next} onChange={(e) => setCp({ ...cp, next: e.target.value })} autoComplete="new-password" />
-          <Msg err={err} />
-          <p><button className="primary">{t("حفظ", "Save")}</button></p>
-        </form>
-      </main>
-    </>
-  );
 
   async function addUser(e: React.FormEvent) {
     e.preventDefault(); setErr(null); setOk(null);
@@ -100,6 +77,7 @@ export default function Admin() {
     <>
       <TopBar title={t("لوحة الإدارة", "Admin")} />
       <main className="container">
+        <AdminNav permissions={perms} />
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === "users"} onClick={() => setTab("users")}>{t("المستخدمون", "Users")}</button>
           <button role="tab" aria-selected={tab === "schools"} onClick={() => setTab("schools")}>{t("الفروع", "Branches")}</button>

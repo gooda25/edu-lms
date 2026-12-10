@@ -15,6 +15,8 @@ export const signAccess = (c: AuthClaims) =>
 export const verifyAccess = (t: string): AuthClaims =>
   jwt.verify(t, jwtSecret(), { algorithms: ["HS256"] }) as AuthClaims;
 
+// سماح بخطوة (30 ثانية) قبل وبعد: ساعة الموبايل ممكن تكون متأخرة شوية
+authenticator.options = { window: 1 };
 export const newTotpSecret = () => authenticator.generateSecret();
 export const checkTotp = (secret: string, code: string) => {
   try { return authenticator.check(code, secret); } catch { return false; }

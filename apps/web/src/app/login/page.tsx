@@ -19,7 +19,7 @@ export default function Login() {
     try {
       const r = await api("/auth/login", { body: { ...f, totp: f.totp || undefined }, locale });
       setSession({ kind: "user", token: r.accessToken });
-      router.push("/admin");
+      router.push(r.mustChangePassword ? "/change-password" : (await api("/auth/me", { locale }).then((m) => (["guardian", "student"].includes(m.kind) ? "/home" : "/admin")).catch(() => "/admin")));
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }
 

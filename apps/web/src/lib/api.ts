@@ -21,3 +21,39 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   if (!res.ok) throw new ApiError(res.status, data.error ?? "error");
   return data as T;
 }
+
+// رفع ملف خام (استيراد). المحتوى بيتفحص في السيرفر مش من الـmimetype.
+export async function apiUpload<T = any>(path: string, file: File, locale = "ar"): Promise<T> {
+  const s = getSession();
+  const res = await fetch("/api" + path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/octet-stream", "x-filename": encodeURIComponent(file.name), "accept-language": locale, "x-requested-with": "lms",
+      ...(s?.kind === "user" ? { authorization: `Bearer ${s.token}` } : {}),
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 422) throw new ApiError(res.status, data.error ?? "error");
+  return { ...data, _status: res.status } as T;
+}
+
+// تنزيل ملف محمي (التوكن في الترويسة) كـBlob
+export async function apiDownload(path: string, filename: string, locale = "ar") {
+  const s = getSession();
+  const res = await fetch("/api" + path, { headers: { "accept-language": locale, "x-requested-with": "lms", ...(s?.kind === "user" ? { authorization: `Bearer ${s.token}` } : {}) } });
+  if (!res.ok) throw new ApiError(res.status, "download failed");
+  saveBlob(await res.blob(), filename);
+}
+export function saveBlob(blob: Blob, filename: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// حماية CSV من حقن الصيغ (= + - @)
+export const csvSafe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+export function toCsv(rows: string[][]): string {
+  const esc = (v: string) => (/[",\n\r;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return "\uFEFF" + rows.map((r) => r.map((c) => esc(csvSafe(c))).join(",")).join("\r\n");
+}

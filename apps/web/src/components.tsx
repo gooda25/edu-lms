@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { usePrefs } from "@/lib/prefs";
 import { api } from "@/lib/api";
@@ -38,4 +40,24 @@ export function HelpTip({ children }: { children: ReactNode }) {
 
 export function Msg({ ok, err }: { ok?: string | null; err?: string | null }) {
   return <>{err && <div className="msg-err" role="alert">{err}</div>}{ok && <div className="msg-ok" role="status">{ok}</div>}</>;
+}
+
+const NAV: [string, string, string, string][] = [
+  ["/admin", "الإدارة", "Admin", "user.read"],
+  ["/admin/students", "الطلاب", "Students", "student.read"],
+  ["/admin/academic", "الهيكل الأكاديمي", "Academic", "academic.read"],
+  ["/admin/import", "الاستيراد", "Import", "import.run"],
+  ["/admin/settings", "إعدادات المؤسسة", "Settings", "org.manage"],
+];
+
+export function AdminNav({ permissions }: { permissions: string[] }) {
+  const { t } = usePrefs();
+  const path = usePathname();
+  return (
+    <nav className="tabs" aria-label={t("التنقل", "Navigation")}>
+      {NAV.filter(([, , , p]) => permissions.includes(p)).map(([href, ar, en]) => (
+        <Link key={href} href={href}><button aria-current={path === href ? "page" : undefined} aria-selected={path === href}>{t(ar, en)}</button></Link>
+      ))}
+    </nav>
+  );
 }
