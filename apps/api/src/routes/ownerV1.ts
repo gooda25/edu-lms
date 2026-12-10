@@ -61,20 +61,22 @@ ownerV1Router.get("/tenants/:id/usage", scope("read"), wrap(async (req, res) => 
   res.json({ users, schools, files: files._count, storageBytes: files._sum.sizeBytes ?? 0, storageLimitMb: org.license?.storageMb ?? null });
 }));
 
-// أمر موقّع: x-timestamp (±5 دقايق) + idempotency-key + x-signature = HMAC(signingKey, `${ts}.${key}.${rawBody}`)
+// أمر موقّع (الصيغة المعتمدة بين المنتجات): x-edu-timestamp (±5 دقايق) + idempotency-key +
+// x-edu-signature: sha256=<hex> = HMAC(signingKey, `${ts}.${METHOD}.${path}.${rawBody}`) والمسار من غير query
 function signed(sc: string) {
   return [scope(sc), mw(async (req) => {
-    const ts = Number(req.header("x-timestamp"));
+    const ts = Number(req.header("x-edu-timestamp"));
     const key = req.header("idempotency-key");
-    const sig = req.header("x-signature");
-    if (!key || !sig || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60000) throw new HttpError(400, "signed command headers invalid");
-    const expected = hmacHex(signingKeyFor(req.serviceToken!.id), `${ts}.${key}.${req.rawBody ?? ""}`);
+    const sig = req.header("x-edu-signature");
+    if (!key || !sig?.startsWith("sha256=") || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60000) throw new HttpError(400, "signed command headers invalid");
+    const path = req.originalUrl.split("?")[0];
+    const expected = "sha256=" + hmacHex(signingKeyFor(req.serviceToken!.id), `${ts}.${req.method}.${path}.${req.rawBody ?? ""}`);
     if (!safeEqual(expected, sig)) throw new HttpError(401, "bad signature");
   })];
 }
 
 async function command(req: Request, res: Response, action: string, apply: () => Promise<object>) {
-  const reason = z.string().min(3).parse(req.body?.reason);
+  const reason = z.string().min(5).parse(req.body?.reason);
   const key = req.header("idempotency-key")!;
   const tokenId = req.serviceToken!.id;
   const prev = await prisma.ownerCommand.findUnique({ where: { tokenId_key: { tokenId, key } } });

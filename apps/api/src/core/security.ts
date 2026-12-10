@@ -25,7 +25,7 @@ export const csvSafe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 // توكن الخدمة: svc_<id>.<secret>. مفتاح التوقيع بيتشتق من سر السيرفر، فمفيش سر قابل للاسترجاع في القاعدة.
 export const signingKeyFor = (tokenId: string) =>
-  crypto.createHmac("sha256", jwtSecret()).update("svc-signing:" + tokenId).digest("hex");
+  crypto.createHmac("sha256", jwtSecret()).update("owner-cmd:" + tokenId).digest("hex");
 export const hmacHex = (key: string, data: string) => crypto.createHmac("sha256", key).update(data).digest("hex");
 export const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
