@@ -68,7 +68,7 @@ function signed(sc: string) {
     const ts = Number(req.header("x-edu-timestamp"));
     const key = req.header("idempotency-key");
     const sig = req.header("x-edu-signature");
-    if (!key || !sig?.startsWith("sha256=") || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60000) throw new HttpError(400, "signed command headers invalid");
+    if (!key || key.length < 8 || key.length > 100 || !sig?.startsWith("sha256=") || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60000) throw new HttpError(400, "signed command headers invalid");
     const path = req.originalUrl.split("?")[0];
     const expected = "sha256=" + hmacHex(signingKeyFor(req.serviceToken!.id), `${ts}.${req.method}.${path}.${req.rawBody ?? ""}`);
     if (!safeEqual(expected, sig)) throw new HttpError(401, "bad signature");

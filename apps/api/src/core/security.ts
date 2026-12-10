@@ -2,7 +2,7 @@ import argon2 from "argon2";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { authenticator } from "otplib";
-import { ACCESS_TTL_SEC, jwtSecret } from "./config";
+import { ACCESS_TTL_SEC, jwtSecret, signingSecret } from "./config";
 
 export const hashPassword = (pw: string) => argon2.hash(pw);
 export const verifyPassword = (hash: string, pw: string) => argon2.verify(hash, pw).catch(() => false);
@@ -27,7 +27,7 @@ export const csvSafe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 // توكن الخدمة: svc_<id>.<secret>. مفتاح التوقيع بيتشتق من سر السيرفر، فمفيش سر قابل للاسترجاع في القاعدة.
 export const signingKeyFor = (tokenId: string) =>
-  crypto.createHmac("sha256", jwtSecret()).update("owner-cmd:" + tokenId).digest("hex");
+  crypto.createHmac("sha256", signingSecret()).update("owner-cmd:" + tokenId).digest("hex");
 export const hmacHex = (key: string, data: string) => crypto.createHmac("sha256", key).update(data).digest("hex");
 export const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);

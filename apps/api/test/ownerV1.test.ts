@@ -52,21 +52,21 @@ describe("Owner API v1", () => {
     const a = await makeOrg("A", "a@a.test");
     const tk = await newToken(["suspend"]);
     const p = `/api/owner/v1/tenants/${a.orgId}/suspend`;
-    const bad = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(Date.now())).set("idempotency-key", "k1").set("x-edu-signature", "sha256=00").send({ reason: "تأخر السداد" });
+    const bad = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(Date.now())).set("idempotency-key", "k1-idem-key").set("x-edu-signature", "sha256=00").send({ reason: "تأخر السداد" });
     expect(bad.status).toBe(401);
-    expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "k2", -10 * 60000)).status).toBe(400);
+    expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "k2-idem-key", -10 * 60000)).status).toBe(400);
     const ro = await newToken(["read"]);
     expect((await signedPost(p, ro, { reason: "تأخر السداد" })).status).toBe(403);
     expect((await prisma.organization.findUnique({ where: { id: a.orgId } }))?.status).toBe("active");
     // توقيع صالح لمسار تاني (suspend) مينفعش يتستخدم على resume
-    expect((await signedPost(`/api/owner/v1/tenants/${a.orgId}/resume`, tk, { reason: "تأخر السداد" }, "k4", 0, p)).status).toBe(401);
+    expect((await signedPost(`/api/owner/v1/tenants/${a.orgId}/resume`, tk, { reason: "تأخر السداد" }, "k4-idem-key", 0, p)).status).toBe(401);
     // السبب أقصر من 5 حروف مرفوض
-    expect((await signedPost(p, tk, { reason: "abcd" }, "k5")).status).toBe(400);
+    expect((await signedPost(p, tk, { reason: "abcd" }, "k5-idem-key")).status).toBe(400);
     // جسم متعدّل بعد التوقيع
     const raw = JSON.stringify({ reason: "سبب أصلي" });
     const ts = Date.now();
     const sig = "sha256=" + crypto.createHmac("sha256", tk.signingKey).update(`${ts}.POST.${p}.${raw}`).digest("hex");
-    const tampered = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(ts)).set("idempotency-key", "k3").set("x-edu-signature", sig).set("content-type", "application/json").send(JSON.stringify({ reason: "سبب مختلف" }));
+    const tampered = await request(app).post(p).set(auth(tk.token)).set("x-edu-timestamp", String(ts)).set("idempotency-key", "k3-idem-key").set("x-edu-signature", sig).set("content-type", "application/json").send(JSON.stringify({ reason: "سبب مختلف" }));
     expect(tampered.status).toBe(401);
   });
 
@@ -87,8 +87,10 @@ describe("Owner API v1", () => {
     expect((await signedPost(`/api/owner/v1/tenants/${b.orgId}/suspend`, tk, { reason: "تأخر السداد" }, "same-key")).status).toBe(409);
     const log = await prisma.auditLog.findFirst({ where: { action: "owner_api.suspend", orgId: a.orgId } });
     expect(log?.meta).toMatchObject({ reason: "تأخر السداد" });
+    // مفتاح قصير (أقل من 8 حروف) مرفوض
+    expect((await signedPost(p, tk, { reason: "تأخر السداد" }, "short")).status).toBe(400);
     // السبب إجباري
-    expect((await signedPost(p, tk, {}, "k9")).status).toBe(400);
+    expect((await signedPost(p, tk, {}, "k9-idem-key")).status).toBe(400);
   });
 
   it("ترخيص موقّع بيغيّر الرخصة، والتوكن الملغي والـIP غير المسموح مرفوضين", async () => {
