@@ -7,6 +7,7 @@ import { adminRouter } from "./routes/admin";
 import { callbacksRouter } from "./routes/notificationCallbacks";
 import { coursesRouter } from "./routes/courses";
 import { filesRouter, uploadsRouter } from "./routes/files";
+import { announcementsRouter, calendarRouter, inboxRouter, threadsRouter } from "./routes/communication";
 import { gradebookRouter } from "./routes/gradebook";
 import { quizzesRouter } from "./routes/quizzes";
 import { importRouter } from "./routes/imports";
@@ -34,6 +35,10 @@ export function createApp() {
   app.use("/api/courses", coursesRouter);
   app.use("/api/courses", quizzesRouter);
   app.use("/api/courses", gradebookRouter);
+  app.use("/api/courses", announcementsRouter);
+  app.use("/api/courses", threadsRouter);
+  app.use("/api/threads", inboxRouter);
+  app.use("/api/me", calendarRouter);
   app.use("/api/uploads", uploadsRouter);
   app.use("/api/files", filesRouter);
   app.use("/api/admin/academic", academicRouter);

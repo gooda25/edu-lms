@@ -11,16 +11,18 @@ export function TopBar({ title }: { title: string }) {
   const { locale, setLocale, theme, setTheme, t } = usePrefs();
   const session = useSession();
   const [unread, setUnread] = useState(0);
+  const pathname = usePathname();
   // عدّاد الرسائل غير المقروءة (للمستخدم بس): تحديث كل دقيقة
   useEffect(() => {
-    if (session?.kind !== "user") return;
+    // قبل تغيير كلمة المرور المؤقتة السيرفر بيرفض أي طلب تاني، فمفيش داعي نسأل
+    if (session?.kind !== "user" || ["/change-password", "/login"].includes(pathname)) return;
     let on = true;
     const tick = () => api("/me/notifications?take=1&unread=1", { locale }).then((r) => on && setUnread(r.unread)).catch(() => {});
     tick(); const id = setInterval(tick, 60000);
     // صفحة الإشعارات بتبلّغ بعد أي تعليم كمقروء، فالعدّاد يتحدّث فورًا
     window.addEventListener("lms:notifications-changed", tick);
     return () => { on = false; clearInterval(id); window.removeEventListener("lms:notifications-changed", tick); };
-  }, [session, locale]);
+  }, [session, locale, pathname]);
   return (
     <header className="topbar">
       <span className="badge">LMS</span>

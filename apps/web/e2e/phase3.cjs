@@ -1,0 +1,145 @@
+// رحلة المرحلة 3: معلم ينشئ وحدة ودرس وتكليف واختبار وإعلان، وطالب يسلّم ويحل الاختبار، ثم الدرجات وولي الأمر.
+// الاستخدام: السيرفرات شغالة (NOTIFICATIONS_PROVIDER=log) ثم: cd apps/api && E2E_OUT=/tmp/shots node ../web/e2e/phase3.cjs
+const { chromium } = require("playwright");
+const { authenticator } = require("otplib");
+const fs = require("fs"), os = require("os"), path = require("path");
+const OUT = process.env.E2E_OUT || os.tmpdir();
+const base = "http://localhost:3000";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2-"));
+const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, text); return p; };
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true });
+  const errors = [];
+  const watch = (p, n) => { p.on("response", (r) => { if (r.status() === 403) errors.push(n + " 403 " + r.request().method() + " " + r.url().replace(base, "")); }); p.on("console", (m) => { if (m.type() === "error") errors.push(n + " " + m.text()); }); p.on("pageerror", (e) => errors.push(n + " pageerror " + e.message)); };
+  const owner = await ctx.newPage(); watch(owner, "owner");
+  await owner.goto(base + "/owner");
+  await owner.fill("#oe", "owner@demo.test"); await owner.fill("#op", "owner-demo-pass-123"); await owner.click("button.primary");
+  await owner.waitForSelector("text=تفعيل التحقق الثنائي");
+  const secret = (await owner.textContent(".msg-ok")).trim();
+  await owner.fill("#c", authenticator.generate(secret)); await owner.click("button.primary");
+  await owner.waitForSelector("#oe");
+  await owner.fill("#oe", "owner@demo.test"); await owner.fill("#op", "owner-demo-pass-123"); await owner.fill("#ot", authenticator.generate(secret)); await owner.click("button.primary");
+  await owner.waitForSelector("#on");
+  await owner.fill("#on", "مدرسة الإشراق"); await owner.fill("#an", "مدير الإشراق"); await owner.fill("#ae", "admin@ishraq.test");
+  await owner.click("form.card button.primary"); await owner.waitForSelector(".msg-ok");
+  const msg = await owner.textContent(".msg-ok");
+  const code = msg.match(/كود المؤسسة: (\S+)\./)[1]; const pw = msg.match(/\(مرة واحدة\): (\S+)/)[1];
+
+
+  const p = await ctx.newPage(); watch(p, "admin");
+  await p.goto(base + "/login");
+  await p.fill("#org", code); await p.fill("#em", "admin@ishraq.test"); await p.fill("#pw", pw); await p.click("button.primary");
+  await p.waitForSelector("#cpc"); await p.fill("#cpc", pw); await p.fill("#cpn", "Brand-new-pass-1"); await p.click("button.primary");
+
+  // استيراد: معلمين وطلاب وشعب وتسجيل
+  const imp = async (kind, name, text) => {
+    await p.click("nav >> text=الاستيراد"); await p.waitForSelector("#k"); await p.selectOption("#k", kind);
+    await p.setInputFiles("#f", w(name, text)); await p.click("text=معاينة"); await p.waitForSelector("text=الملف سليم", { timeout: 10000 }).catch(async (e) => { console.log("PREVIEW", kind, (await p.locator("main").innerText()).slice(0, 500)); throw e; });
+    const dlp = p.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    await p.click("button:has-text('حفظ')"); await p.waitForSelector("text=تم الحفظ");
+    const d = await dlp; if (!d) { const l = p.locator("text=تنزيل بيانات الدخول"); if (!(await l.count())) return []; await Promise.all([p.waitForEvent("download").then((x) => (dl2 = x)), l.click()]); return rows(dl2); }
+    return rows(d);
+  };
+  let dl2; const rows = async (d) => { const f = path.join(tmp, "c" + Math.random() + ".csv"); await d.saveAs(f); return fs.readFileSync(f, "utf8").split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split(",")); };
+  await p.click("nav >> text=الهيكل الأكاديمي"); await p.waitForSelector("[role=tab]");
+  await p.click("[role=tab] >> text=السنوات والفصول");
+  await p.fill("#yn", "2026/2027"); await p.fill("#ys", "2026-09-01"); await p.fill("#ye", "2027-06-30"); await p.click("form.card >> nth=0 >> button.primary");
+  await p.waitForSelector("td:has-text('2026/2027')");
+  await p.selectOption("#ty", { label: "2026/2027" }); await p.fill("#tn", "الترم الأول"); await p.fill("#ts", "2026-09-15"); await p.fill("#te", "2027-01-20");
+  await p.click("form.card >> nth=1 >> button.primary"); await p.waitForSelector("td:has-text('الترم الأول')");
+  const tc = await imp("teachers", "t.csv", "name,email\nسلمى حسن,salma@ishraq.test\n");
+  const sc = await imp("students", "s.csv", "studentNo,name,unit,guardian1Name,guardian1Email\n1,منى أحمد,الصف الرابع,أحمد علي,dad@ishraq.test\n");
+  await imp("sections", "sec.csv", "courseCode,courseName,term,sectionName,staff\nM4,الرياضيات,الترم الأول,4/A,salma@ishraq.test\n");
+  await imp("enrollments", "en.csv", "studentNo,courseCode,term,sectionName\n1,M4,الترم الأول,4/A\n");
+  const all = [...tc, ...sc];
+  const teacher = all.find((c) => c.includes("salma@ishraq.test")), dad = all.find((c) => c.includes("dad@ishraq.test"));
+  const stu = all.find((c) => c.join(",").includes("منى أحمد") && !c.includes("dad@ishraq.test"));
+  const em = (r) => r.find((x) => x.includes("@")), pwOf = (r) => r[r.indexOf(em(r)) + 1];
+  console.log("OK setup: school, teacher, student, guardian, section, enrollment");
+
+  const login = async (browserCtx, row, newPw, name) => {
+    const pg = await browserCtx.newPage(); watch(pg, name);
+    await pg.goto(base + "/login"); await pg.fill("#org", code); await pg.fill("#em", em(row)); await pg.fill("#pw", pwOf(row)); await pg.click("button.primary");
+    await pg.waitForSelector("#cpc"); await pg.fill("#cpc", pwOf(row)); await pg.fill("#cpn", newPw); await pg.click("button.primary");
+    await pg.waitForURL((u) => !u.pathname.includes("change-password"), { timeout: 15000 });
+    return pg;
+  };
+
+  // المعلمة: وحدة ودرس وتكليف واختبار وإعلان
+  const tctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const tp = await login(tctx, teacher, "Teach-new-pass-1", "teacher");
+  await tp.goto(base + "/courses"); await tp.click("text=الرياضيات"); await tp.waitForSelector("text=إضافة وحدة");
+  await tp.fill("[aria-label='عنوان الوحدة']", "الوحدة الأولى: الكسور"); await tp.click("button:has-text('إضافة وحدة')");
+  await tp.waitForSelector("#lm option:nth-child(2)", { state: "attached" });
+  await tp.selectOption("#lm", { index: 1 }); await tp.fill("#lt", "مقدمة الكسور"); await tp.fill("#lb", "الكسر جزء من كل."); await tp.click("form:has(#lt) button.primary");
+  await tp.waitForSelector("text=مقدمة الكسور");
+  await tp.locator("button:has-text('نشر')").first().click().catch(() => {});
+  await tp.screenshot({ path: OUT + "/p3-teacher-content.png" });
+  console.log("OK teacher created module and lesson");
+
+  await tp.click("button:has-text('التكليفات')");
+  await tp.fill("#at", "واجب الكسور"); await tp.fill("#am", "10");
+  const due = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 16); await tp.fill("#ad", due);
+  await tp.selectOption("#as", "text"); await tp.fill("#ai", "حل تمرين 1");
+  await tp.click("button:has-text('نشر التكليف')"); await tp.waitForSelector("h3:has-text('واجب الكسور')");
+  console.log("OK teacher published assignment");
+
+  await tp.click("button:has-text('الاختبارات')");
+  await tp.fill("#qt", "اختبار قصير"); await tp.fill("#ql", "10"); await tp.fill("#qa", "1"); await tp.click("form.card button:has-text('إنشاء')");
+  await tp.waitForSelector("h3:has-text('اختبار قصير')");
+  await tp.selectOption("#qq", { index: 1 }); await tp.fill("#qx", "كم يساوي 1/2 + 1/2؟");
+  await tp.fill("[aria-label='الخيار 1']", "1"); await tp.fill("[aria-label='الخيار 2']", "2"); await tp.fill("[aria-label='الخيار 3']", "3");
+  await tp.click("form.card button:has-text('إضافة السؤال')"); await tp.waitForSelector("text=أُضيف السؤال");
+  await tp.click("button:has-text('نشر')"); await tp.waitForSelector("button:has-text('النتائج')");
+  console.log("OK teacher created and published quiz");
+
+  await tp.click("button:has-text('الإعلانات')");
+  await tp.fill("#at", "تنبيه"); await tp.fill("#ab", "الاختبار القصير مفتوح الآن."); await tp.click("form.card button.primary");
+  await tp.waitForSelector("text=تم نشر الإعلان");
+  console.log("OK teacher posted announcement");
+
+  // الطالبة: تقرأ الدرس وتسلّم الواجب وتحل الاختبار
+  const sctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  const sp = await login(sctx, stu, "Stud-new-pass-1", "student");
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.waitForSelector("text=مقدمة الكسور");
+  await sp.click("text=مقدمة الكسور").catch(() => {});
+  await sp.screenshot({ path: OUT + "/p3-student-content-mobile.png" });
+  await sp.click("button:has-text('التكليفات')"); await sp.click("button:has-text('فتح')");
+  await sp.fill("#st", "الجواب: 3/4"); await sp.click("button.primary:has-text('تسليم')"); await sp.waitForSelector("text=تم التسليم");
+  console.log("OK student submitted assignment");
+  await sp.click("button:has-text('الاختبارات')"); await sp.click("button:has-text('ابدأ')"); await sp.waitForSelector("text=الوقت المتبقي");
+  await sp.locator("fieldset label").nth(0).click(); await sp.waitForTimeout(500);
+  await sp.screenshot({ path: OUT + "/p3-student-quiz-mobile.png" });
+  sp.once("dialog", (d) => d.accept()); await sp.click("button:has-text('تسليم الاختبار')");
+  await sp.waitForSelector("text=تم التسليم. درجتك");
+  console.log("OK student took quiz:", (await sp.textContent("[role=status]")).trim());
+
+  // المعلمة بتصحح وترجّع الدرجة
+  await tp.click("button:has-text('التكليفات')"); await tp.click("button:has-text('فتح')");
+  await tp.fill("[aria-label='الدرجة']", "9"); await tp.click("button:has-text('تصحيح وتسليم')"); await tp.waitForSelector("text=تم التصحيح");
+  await tp.click("button:has-text('الدرجات')"); await tp.waitForSelector("table");
+  await tp.screenshot({ path: OUT + "/p3-teacher-gradebook.png" });
+  console.log("OK teacher graded and gradebook shows");
+
+  // الطالبة: ترى درجتها
+  await sp.click("button:has-text('الدرجات')"); await sp.waitForSelector("text=واجب الكسور");
+  const mine = await sp.locator(".card").last().textContent();
+  if (!/9/.test(mine)) throw new Error("student does not see grade: " + mine);
+  console.log("OK student sees released grade");
+
+  // ولي الأمر: موافقة ثم الدرجات
+  const gctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  const gp = await login(gctx, dad, "Dad-new-pass-123", "guardian");
+  await gp.waitForSelector("text=أبنائي");
+  await gp.click("button:has-text('أوافق')"); await gp.waitForSelector("button:has-text('سحب الموافقة')");
+  await gp.goto(base + "/courses"); await gp.click("text=الرياضيات"); await gp.click("button:has-text('الدرجات')");
+  await gp.waitForSelector("text=واجب الكسور");
+  console.log("OK guardian sees child's grades after consent");
+  await gp.screenshot({ path: OUT + "/p3-guardian-grades-mobile.png" });
+
+  // ملاحظات الكونسول
+  if (errors.length) { console.log("CONSOLE ERRORS:\n" + errors.join("\n")); process.exitCode = 1; } else console.log("OK no console errors");
+  await browser.close();
+})().catch((e) => { console.error("FAILED", e.message); process.exit(1); });

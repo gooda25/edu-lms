@@ -38,6 +38,7 @@ export default function Home() {
     <>
       <TopBar title={me.kind === "guardian" ? t("أبنائي", "My children") : t("صفحتي", "My page")} />
       <main className="container">
+        <p><a href="/courses"><button className="primary">{t("المقررات", "Courses")}</button></a></p>
         <Msg err={err} />
         {me.kind === "guardian" && kids.map((k) => (
           <div className="card" key={k.id}>
