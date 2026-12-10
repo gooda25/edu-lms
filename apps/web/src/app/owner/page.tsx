@@ -66,10 +66,14 @@ function OwnerLogin() {
 export default function Owner() {
   const { t, locale } = usePrefs();
   const session = useSession();
-  const [tab, setTab] = useState<"orgs" | "tokens" | "settings">("orgs");
+  const [tab, setTab] = useState<"orgs" | "tokens" | "providers" | "settings">("orgs");
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [tokens, setTokens] = useState<Tok[]>([]);
   const [settings, setSettings] = useState<{ key: string; value: unknown }[]>([]);
+  type PS = { channel: string; selected: string | null; options: { id: string; label: string; env: string[]; settings: string[] }[]; configured: boolean; missingEnv: string[] };
+  const [provs, setProvs] = useState<PS[]>([]);
+  const [cfg, setCfg] = useState({ emailFrom: "", smsFrom: "", smsService: "", waTemplate: "", waAr: "ar", waEn: "en" });
+  const [test, setTest] = useState({ channel: "email", to: "" });
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -83,7 +87,11 @@ export default function Owner() {
     try {
       setOrgs((await api("/owner/panel/orgs", { locale })).items);
       setTokens((await api("/owner/panel/service-tokens", { locale })).items);
-      setSettings((await api("/owner/panel/settings", { locale })).items);
+      const st = (await api("/owner/panel/settings", { locale })).items as { key: string; value: any }[];
+      setSettings(st);
+      setProvs((await api("/owner/panel/notification-providers", { locale })).items);
+      const pc = st.find((x) => x.key === "notifications.providerConfig")?.value ?? {};
+      setCfg({ emailFrom: pc.email?.from ?? "", smsFrom: pc.sms?.from ?? "", smsService: pc.sms?.messagingServiceSid ?? "", waTemplate: pc.whatsapp?.templateName ?? "", waAr: pc.whatsapp?.languages?.ar ?? "ar", waEn: pc.whatsapp?.languages?.en ?? "en" });
     } catch (x: any) { setErr(x.message); }
   }, [locale]);
   useEffect(() => { if (session?.kind === "owner") void load(); }, [session, load]);
@@ -104,9 +112,9 @@ export default function Owner() {
       <TopBar title={t("لوحة المالك", "Owner panel")} />
       <main className="container">
         <div className="tabs" role="tablist">
-          {(["orgs", "tokens", "settings"] as const).map((k) => (
+          {(["orgs", "tokens", "providers", "settings"] as const).map((k) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
-              {k === "orgs" ? t("المؤسسات", "Institutions") : k === "tokens" ? t("توكنات الخدمة", "Service tokens") : t("إعدادات المنصة", "Platform settings")}
+              {k === "orgs" ? t("المؤسسات", "Institutions") : k === "tokens" ? t("توكنات الخدمة", "Service tokens") : k === "providers" ? t("مزوّدو الإشعارات", "Notification providers") : t("إعدادات المنصة", "Platform settings")}
             </button>
           ))}
         </div>
@@ -182,6 +190,51 @@ export default function Owner() {
                 <td>{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString(locale) : "-"}</td>
                 <td>{k.revokedAt ? t("ملغي", "Revoked") : <button className="danger" onClick={() => run(async () => { await api(`/owner/panel/service-tokens/${k.id}/revoke`, { method: "POST", body: {}, locale }); })}>{t("إلغاء", "Revoke")}</button>}</td></tr>
             ))}</tbody></table></div>
+        </>)}
+
+        {tab === "providers" && (<>
+          <div className="card table-wrap">
+            <h3>{t("قنوات الإرسال", "Delivery channels")} <HelpTip>{t("اختر المزوّد لكل قناة هنا، وضع أسراره في متغيرات البيئة على الخادم (Coolify). القناة لا تعمل إلا بالاثنين معًا، وتظل مقفولة وتفشل بوضوح حتى ذلك الحين.", "Pick a provider per channel here and put its secrets in the server environment (Coolify). A channel works only with both; until then it stays off and fails clearly.")}</HelpTip></h3>
+            <table><thead><tr><th>{t("القناة", "Channel")}</th><th>{t("المزوّد", "Provider")}</th><th>{t("الحالة", "Status")}</th><th>{t("الناقص", "Missing")}</th></tr></thead>
+              <tbody>{provs.map((p) => (
+                <tr key={p.channel}><td>{({ push: t("جهاز", "Push"), email: t("بريد", "Email"), sms: t("رسالة نصية", "SMS"), whatsapp: t("واتساب", "WhatsApp") } as Record<string, string>)[p.channel]}</td>
+                  <td><select aria-label={p.channel} value={p.selected ?? ""} onChange={(e) => run(async () => {
+                    const cur = (settings.find((x) => x.key === "notifications.providers")?.value ?? {}) as Record<string, string>;
+                    const next = { ...cur }; if (e.target.value) next[p.channel] = e.target.value; else delete next[p.channel];
+                    await api("/owner/panel/settings/notifications.providers", { method: "PUT", body: { value: next }, locale });
+                  })}><option value="">{t("مقفولة", "Off")}</option>{p.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></td>
+                  <td>{p.configured ? t("جاهزة", "Ready") : p.selected ? t("غير مكتملة", "Incomplete") : t("مقفولة", "Off")}</td>
+                  <td dir="ltr">{p.missingEnv.join(", ") || "-"}</td></tr>))}</tbody></table>
+          </div>
+          <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+            const value: Record<string, unknown> = {
+              email: { from: cfg.emailFrom || undefined }, sms: { from: cfg.smsFrom || undefined, messagingServiceSid: cfg.smsService || undefined },
+              whatsapp: { templateName: cfg.waTemplate || undefined, languages: { ar: cfg.waAr, en: cfg.waEn } },
+            };
+            await api("/owner/panel/settings/notifications.providerConfig", { method: "PUT", body: { value }, locale }); setOk(t("تم حفظ الإعدادات", "Settings saved"));
+          }); }}>
+            <h3>{t("إعدادات غير سرية", "Non-secret settings")}</h3>
+            <div className="grid2">
+              <div><label htmlFor="ef">{t("عنوان المرسل للبريد", "Email sender address")}</label><input id="ef" dir="ltr" placeholder="School <no-reply@school.com>" value={cfg.emailFrom} onChange={(e) => setCfg({ ...cfg, emailFrom: e.target.value })} /></div>
+              <div><label htmlFor="sf">{t("رقم أو اسم مرسل الرسائل النصية", "SMS sender number or ID")}</label><input id="sf" dir="ltr" value={cfg.smsFrom} onChange={(e) => setCfg({ ...cfg, smsFrom: e.target.value })} /></div>
+              <div><label htmlFor="ss">{t("معرّف Messaging Service (بدل الرقم)", "Messaging Service SID (instead of number)")}</label><input id="ss" dir="ltr" value={cfg.smsService} onChange={(e) => setCfg({ ...cfg, smsService: e.target.value })} /></div>
+              <div><label htmlFor="wt">{t("اسم قالب واتساب المعتمد", "Approved WhatsApp template name")}</label><input id="wt" dir="ltr" value={cfg.waTemplate} onChange={(e) => setCfg({ ...cfg, waTemplate: e.target.value })} /></div>
+              <div><label htmlFor="wa">{t("كود لغة القالب بالعربي", "Template language code (Arabic)")}</label><input id="wa" dir="ltr" value={cfg.waAr} onChange={(e) => setCfg({ ...cfg, waAr: e.target.value })} /></div>
+              <div><label htmlFor="we">{t("كود لغة القالب بالإنجليزي", "Template language code (English)")}</label><input id="we" dir="ltr" value={cfg.waEn} onChange={(e) => setCfg({ ...cfg, waEn: e.target.value })} /></div>
+            </div>
+            <p><button className="primary">{t("حفظ", "Save")}</button></p>
+          </form>
+          <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+            const r = await api("/owner/panel/notification-providers/test", { body: test, locale });
+            if (r.ok) setOk(t(`أُرسلت الرسالة التجريبية عبر ${r.provider}. تأكد من وصولها فعلًا.`, `Test message sent via ${r.provider}. Confirm it actually arrived.`)); else setErr(`${r.provider}: ${r.error}`);
+          }); }}>
+            <h3>{t("رسالة تجريبية", "Test message")}</h3>
+            <div className="grid2">
+              <div><label htmlFor="tc">{t("القناة", "Channel")}</label><select id="tc" value={test.channel} onChange={(e) => setTest({ ...test, channel: e.target.value })}><option value="email">{t("بريد", "Email")}</option><option value="sms">{t("رسالة نصية", "SMS")}</option><option value="whatsapp">{t("واتساب", "WhatsApp")}</option><option value="push">{t("جهاز (رمز Expo)", "Push (Expo token)")}</option></select></div>
+              <div><label htmlFor="tt">{t("إلى (بريد أو رقم بالصيغة الدولية أو رمز الجهاز)", "To (email, international number, or device token)")}</label><input id="tt" dir="ltr" required value={test.to} onChange={(e) => setTest({ ...test, to: e.target.value })} /></div>
+            </div>
+            <p><button className="primary">{t("إرسال تجريبي", "Send test")}</button></p>
+          </form>
         </>)}
 
         {tab === "settings" && (<>

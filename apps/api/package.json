@@ -14,12 +14,14 @@
   "dependencies": {
     "@lms/shared": "*",
     "@prisma/client": "^6.0.0",
+    "@types/nodemailer": "^8.0.2",
     "argon2": "^0.41.1",
     "cookie-parser": "^1.4.7",
     "exceljs": "^4.4.0",
     "express": "^4.21.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^6.10.1",
     "otplib": "^12.0.1",
     "tsx": "^4.19.0",
     "zod": "^3.23.8"

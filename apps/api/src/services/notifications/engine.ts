@@ -234,9 +234,14 @@ export function outcomeOf(deliveries: { channel: string; status: string }[]): "r
 
 // حلقة العامل: بتشتغل في السيرفر الحقيقي بس (مش في الاختبارات)
 let timer: NodeJS.Timeout | null = null;
-export function startWorker(everyMs = 10000) {
+export function startWorker(everyMs = 10000, extra?: () => Promise<unknown>) {
   if (timer) return;
-  timer = setInterval(() => { processDue().catch((e) => console.error("[notifications] worker", e)); }, everyMs);
+  let tick = 0;
+  timer = setInterval(() => {
+    processDue().catch((e) => console.error("[notifications] worker", e));
+    // إيصالات المزوّدين اللي بتتسحب (Expo) كل 12 دورة تقريبًا (دقيقتين)
+    if (extra && ++tick % 12 === 0) extra().catch((e) => console.error("[notifications] receipts", e));
+  }, everyMs);
   timer.unref();
 }
 export const nudge = () => { if (timer) setImmediate(() => processDue().catch((e) => console.error("[notifications] nudge", e))); };

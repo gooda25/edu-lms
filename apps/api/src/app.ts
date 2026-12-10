@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { errorHandler, localeMw } from "./core/middleware";
 import { academicRouter } from "./routes/academic";
 import { adminRouter } from "./routes/admin";
+import { callbacksRouter } from "./routes/notificationCallbacks";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -25,6 +26,7 @@ export function createApp() {
   app.get("/health", (_req, res) => res.json({ ok: true }));
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter);
+  app.use("/api/notifications/callbacks", callbacksRouter); // إيصالات المزوّدين (بتوقيع المزوّد، من غير جلسة)
   app.use("/api/admin/academic", academicRouter);
   app.use("/api/admin/people", peopleRouter);
   app.use("/api/admin/import", importRouter);

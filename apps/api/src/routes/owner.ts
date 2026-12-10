@@ -5,6 +5,8 @@ import { audit } from "../core/audit";
 import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, OWNER_COOKIE, OWNER_SESSION_SEC } from "../core/config";
 import { prisma } from "../core/db";
 import { listOf, paging } from "../core/paging";
+import { configureProviders, providerStatus } from "../services/notifications/adapters";
+import { EXTERNAL_CHANNELS, getProvider } from "../services/notifications/providers";
 import { purgeDemo, seedDemo } from "../services/demo";
 import { authOwner, authOwnerSetup, HttpError } from "../core/middleware";
 import { checkTotp, hashPassword, newOrgCode, newTotpSecret, randomToken, sha256, signAccess, signingKeyFor, verifyPassword } from "../core/security";
@@ -136,6 +138,8 @@ ownerRouter.put("/settings/:key", wrap(async (req, res) => {
   const { value } = z.object({ value: z.any() }).parse(req.body);
   const s = await prisma.platformSetting.upsert({ where: { key: req.params.key }, update: { value }, create: { key: req.params.key, value } });
   await audit(req, { action: "setting.updated", targetType: "PlatformSetting", targetId: req.params.key });
+  // اختيار المزوّدين وإعداداتهم بيسري فورًا من غير إعادة تشغيل (الأسرار في البيئة بتحتاج إعادة تشغيل)
+  if (req.params.key.startsWith("notifications.provider")) await configureProviders();
   res.json(s);
 }));
 
@@ -197,4 +201,17 @@ ownerRouter.post("/product-links/:id/:action(pause|resume)", wrap(async (req, re
   await prisma.productLink.update({ where: { id: link.id }, data: { status: req.params.action === "pause" ? "paused" : "active" } });
   await audit(req, { action: req.params.action === "pause" ? "product_link.paused" : "product_link.resumed", orgId: link.organizationId, targetType: "ProductLink", targetId: link.id });
   res.json({ ok: true });
+}));
+
+// حالة مزوّدي الإشعارات (من غير أي سر) وإرسال رسالة تجريبية للتأكد بعد التركيب
+ownerRouter.get("/notification-providers", wrap(async (_req, res) => res.json(listOf(await providerStatus()))));
+ownerRouter.post("/notification-providers/test", wrap(async (req, res) => {
+  const b = z.object({ channel: z.enum(EXTERNAL_CHANNELS as [string, ...string[]]), to: z.string().min(5).max(200) }).parse(req.body);
+  const provider = getProvider(b.channel as any);
+  if (!provider) throw new HttpError(409, "provider_not_configured", "القناة غير مفعّلة بعد", "Channel is not enabled yet");
+  const ok = b.channel === "email" ? z.string().email().safeParse(b.to).success : b.channel === "push" ? b.to.length >= 10 : /^\+?\d{8,15}$/.test(b.to);
+  if (!ok) throw new HttpError(400, "invalid_address", "العنوان غير صالح للقناة", "Invalid address for this channel");
+  const r = await provider.send({ channel: b.channel as any, to: [b.to], title: "رسالة تجريبية", body: "هذه رسالة تجريبية من لوحة المالك للتأكد من إعداد القناة.", locale: "ar", notificationId: "test", deliveryId: "test" });
+  await audit(req, { action: "notification_provider.tested", targetType: "NotificationProvider", targetId: provider.name, meta: { channel: b.channel, ok: r.ok } });
+  res.json({ ok: r.ok, provider: provider.name, ...(r.ok ? { providerMessageId: r.providerMessageId } : { permanent: r.permanent, error: r.error }) });
 }));
