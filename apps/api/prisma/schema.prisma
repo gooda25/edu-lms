@@ -53,6 +53,10 @@ model School {
   orgId     String
   name      String
   createdAt DateTime @default(now())
+  // المفقودات: رابط عام اختياري بتوكن عشوائي (بيتغيّر لو اتسرّب). المجلة: صفحة عامة اختيارية.
+  lostFoundPublic Boolean @default(false)
+  lostFoundToken  String? @unique
+  magazinePublic  Boolean @default(false)
 
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   users User[]
@@ -85,6 +89,9 @@ model User {
   externalId   String?
   // لما بيانات الشخص اتمسحت (حق الحذف GDPR/PDPL/151): الحساب متوقف ومجهول، والسجل الأكاديمي بيفضل من غير هوية
   erasedAt     DateTime?
+  // من يحدده مسؤول المؤسسة: يكتب في المجلة، ويدير المفقودات (من غير صلاحيات إدارية تانية)
+  magazineEditor    Boolean @default(false)
+  lostFoundHandler  Boolean @default(false)
   createdAt    DateTime  @default(now())
 
   org              Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -1307,4 +1314,98 @@ model AiUsage {
 
   @@unique([userId, day])
   @@map("ai_usage")
+}
+
+// أسئلة المساعد الذكي اللي ماتفهمتش (من غير اسم المستخدم) عشان نعرف نضيف أنواع جديدة
+model AssistantUnknownQuestion {
+  id        String   @id @default(uuid())
+  orgId     String
+  question  String
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@map("assistant_unknown_questions")
+}
+
+// المفقودات: أغراض لقتها المدرسة ويتعرف عليها أصحابها (نفس نسق مكتباتي)
+model LostFoundItem {
+  id            String    @id @default(uuid())
+  orgId         String
+  schoolId      String
+  title         String
+  description   String    @default("")
+  foundPlace    String?
+  foundDate     DateTime?
+  photoFileIds  String[]  @default([])
+  status        String    @default("found") // found | returned
+  createdById   String?
+  createdByName String?
+  // لمين اتسلّم ومتى ومن سلّمه (بيتحفظ عشان التسليم الغلط يتتبّع)
+  returnedAt        DateTime?
+  returnedToName    String?
+  returnedToContact String?
+  returnedByName    String?
+  returnedClaimId   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  claims LostFoundClaim[]
+
+  @@index([schoolId, status, createdAt])
+  @@map("lost_found_items")
+}
+
+// طلب استلام: الطالب أو ولي الأمر (من الرابط العام) بيعلّم على غرض ويكتب رسالة
+model LostFoundClaim {
+  id            String    @id @default(uuid())
+  orgId         String
+  schoolId      String
+  itemId        String
+  userId        String?
+  contactName   String
+  contact       String?
+  message       String    @default("")
+  source        String    @default("student") // student | public
+  status        String    @default("new") // new | done (اتسلّم) | rejected | closed (طلب تاني كسب)
+  // بيانات تثبت إنه صاحب الغرض
+  section       String?
+  grade         String?
+  classroom     String?
+  lostAt        String?
+  guardianName  String?
+  handledByName String?
+  handledAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  item LostFoundItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, status, createdAt])
+  @@index([itemId])
+  @@map("lost_found_claims")
+}
+
+// مجلة المدرسة: أخبار وفعاليات ونتائج مسابقات وتكريمات على صفحة عامة اختيارية (نفس نسق مجلة مكتباتي)
+model MagazinePost {
+  id            String    @id @default(uuid())
+  orgId         String
+  schoolId      String
+  title         String
+  body          String    @default("")
+  kind          String    @default("news") // news | event | competition | honor | other
+  customKind    String?
+  mediaFileIds  String[]  @default([])
+  linkUrl       String?
+  status        String    @default("draft") // draft | published
+  publishedAt   DateTime?
+  tags          String[]  @default([])
+  byline        String?
+  accent        String?
+  emoji         String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([schoolId, status, publishedAt])
+  @@map("magazine_posts")
 }

@@ -69,6 +69,12 @@ ownerRouter.post("/2fa/enable", authOwnerSetup, wrap(async (req, res) => {
 ownerRouter.use(authOwner);
 ownerRouter.get("/me", (req, res) => res.json({ id: req.owner!.id }));
 
+// أسئلة المساعد الذكي اللي ماتفهمتش (من غير أسماء) عشان نقرر نضيف أنواع جديدة
+ownerRouter.get("/assistant-unknown", wrap(async (_req, res) => {
+  const rows = await prisma.assistantUnknownQuestion.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
+  res.json({ items: rows.map((r) => ({ id: r.id, orgId: r.orgId, question: r.question, createdAt: r.createdAt })) });
+}));
+
 ownerRouter.get("/orgs", wrap(async (_req, res) => {
   const { take, skip } = paging(_req, 100);
   const [items, total] = await Promise.all([prisma.organization.findMany({ include: { license: true, _count: { select: { schools: true, users: true } } }, orderBy: { createdAt: "desc" }, take, skip }), prisma.organization.count()]);

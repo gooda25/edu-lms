@@ -15,7 +15,7 @@ export const tmpDir = (id: string) => path.join(root(), "tmp", id);
 
 export async function limitsMb() {
   const submission = await getSetting<number>("files.maxSubmissionMb", 25);
-  return { lesson: await getSetting<number>("files.maxUploadMb", 200), submission, feedback: submission };
+  return { lesson: await getSetting<number>("files.maxUploadMb", 200), submission, feedback: submission, lostfound: await getSetting<number>("files.maxLostFoundMb", 15), magazine: await getSetting<number>("files.maxMagazineMb", 100) };
 }
 
 export const chunkCount = (size: number, chunk = CHUNK_SIZE) => Math.ceil(size / chunk);
@@ -50,6 +50,9 @@ export async function finalize(req: Request, up: { id: string; orgId: string; sc
   if (!type) return { error: "unsupported_type" as const, missing: [] };
   // التعليق الصوتي: صوت بس (أو حاوية mp4/webm اللي بيطلّعها المتصفح للتسجيل الصوتي)
   if (up.purpose === "feedback" && !["audio", "video"].includes(type.family)) return { error: "unsupported_type" as const, missing: [] };
+  // المفقودات: صور بس. المجلة: صور وفيديو.
+  if (up.purpose === "lostfound" && type.family !== "image") return { error: "unsupported_type" as const, missing: [] };
+  if (up.purpose === "magazine" && !["image", "video"].includes(type.family)) return { error: "unsupported_type" as const, missing: [] };
   if (up.purpose === "submission" && type.family === "audio") return { error: "unsupported_type" as const, missing: [] };
   if (await wouldExceedStorage(up.orgId, up.sizeBytes)) return { error: "quota" as const, missing: [] };
   const fileId = crypto.randomUUID();

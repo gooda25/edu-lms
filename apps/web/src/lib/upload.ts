@@ -2,10 +2,17 @@ import { getSession } from "./session";
 
 // رفع على أجزاء (3 ميجا): الـproxy بيقطع الطلب الطويل. بيرجّع fileId بعد التجميع والفحص في السيرفر.
 export async function uploadChunked(file: File, sectionId: string, purpose: "lesson" | "submission" | "feedback", onProgress?: (pct: number) => void): Promise<string> {
+  return uploadAny(file, { purpose, sectionId }, onProgress);
+}
+// رفع على مستوى المدرسة (صور المفقودات وملفات المجلة)
+export async function uploadSchoolFile(file: File, purpose: "lostfound" | "magazine", schoolId: string | null, onProgress?: (pct: number) => void): Promise<string> {
+  return uploadAny(file, { purpose, ...(schoolId ? { schoolId } : {}) }, onProgress);
+}
+async function uploadAny(file: File, target: { purpose: string; sectionId?: string; schoolId?: string }, onProgress?: (pct: number) => void): Promise<string> {
   const s = getSession();
   const token = s?.kind === "user" ? s.token : "";
   const h = { authorization: `Bearer ${token}`, "x-requested-with": "lms" };
-  const init = await fetch("/api/uploads", { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ filename: file.name, size: file.size, purpose, sectionId }) });
+  const init = await fetch("/api/uploads", { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ filename: file.name, size: file.size, ...target }) });
   const ij = await init.json();
   if (!init.ok) throw new Error(ij.error?.ar ?? "تعذّر بدء الرفع");
   for (let i = 0; i < ij.chunks; i++) {

@@ -5,7 +5,8 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { audit } from "../core/audit";
 import { prisma } from "../core/db";
-import { authUser, HttpError, scopeSchoolIds } from "../core/middleware";
+import { authUser, HttpError, resolveSchoolId, scopeSchoolIds } from "../core/middleware";
+import { canEditMagazine, canManageLostFound } from "../services/schoolRoles";
 import { CHUNK_SIZE, chunkCount, cleanupUploads, finalize, limitsMb, linkSig, root, tmpDir, verifyLink } from "../core/uploads";
 import { courseAccess, visibleTo } from "../services/courseAccess";
 
@@ -17,16 +18,26 @@ export const uploadsRouter = Router();
 uploadsRouter.use(authUser);
 
 uploadsRouter.post("/", wrap(async (req, res) => {
-  const b = z.object({ filename: z.string().min(1).max(200), size: z.number().int().positive(), purpose: z.enum(["lesson", "submission", "feedback"]), sectionId: z.string() }).parse(req.body);
-  const ctx = await courseAccess(req, b.sectionId);
-  // الدرس: المحرر بس. التسليم: الطالب بس (التسليم نفسه بيتفحص عند الإرسال).
-  if (b.purpose === "lesson" && ctx.role !== "editor") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
-  if (b.purpose === "feedback" && ctx.role !== "editor" && ctx.role !== "grader") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
-  if (b.purpose === "submission" && ctx.role !== "student") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+  const b = z.object({ filename: z.string().min(1).max(200), size: z.number().int().positive(), purpose: z.enum(["lesson", "submission", "feedback", "lostfound", "magazine"]), sectionId: z.string().optional(), schoolId: z.string().optional() }).parse(req.body);
+  let schoolId: string, sectionId: string | null = null;
+  if (b.purpose === "lostfound" || b.purpose === "magazine") {
+    // رفع على مستوى المدرسة (مش شعبة): المدير أو المسؤول المعيّن فقط، والمدرسة جوه نطاقه
+    const allowed = b.purpose === "lostfound" ? await canManageLostFound(req) : await canEditMagazine(req);
+    if (!allowed) throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+    schoolId = await resolveSchoolId(req, b.schoolId);
+  } else {
+    if (!b.sectionId) throw new HttpError(400, "section_required", "الشعبة مطلوبة", "Section is required");
+    const ctx = await courseAccess(req, b.sectionId);
+    // الدرس: المحرر بس. التسليم: الطالب بس (التسليم نفسه بيتفحص عند الإرسال).
+    if (b.purpose === "lesson" && ctx.role !== "editor") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+    if (b.purpose === "feedback" && ctx.role !== "editor" && ctx.role !== "grader") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+    if (b.purpose === "submission" && ctx.role !== "student") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+    schoolId = ctx.section.schoolId; sectionId = b.sectionId;
+  }
   const lim = (await limitsMb())[b.purpose];
   if (b.size > lim * 1024 * 1024) throw new HttpError(413, "file_too_large", `الحد الأقصى ${lim} ميجا`, `Maximum size is ${lim} MB`);
   if ((await prisma.upload.count({ where: { userId: req.user.id, status: "open" } })) >= 10) throw new HttpError(429, "too_many_uploads", "رفعات مفتوحة كتير، أكملها أو الغها", "Too many open uploads");
-  const up = await prisma.upload.create({ data: { orgId: req.user.orgId, schoolId: ctx.section.schoolId, userId: req.user.id, sectionId: b.sectionId, purpose: b.purpose, filename: b.filename, sizeBytes: b.size, chunkSize: CHUNK_SIZE } });
+  const up = await prisma.upload.create({ data: { orgId: req.user.orgId, schoolId, userId: req.user.id, sectionId, purpose: b.purpose, filename: b.filename, sizeBytes: b.size, chunkSize: CHUNK_SIZE } });
   res.status(201).json({ id: up.id, chunkSize: CHUNK_SIZE, chunks: chunkCount(b.size) });
 }));
 
@@ -114,6 +125,11 @@ export async function canReadFile(req: Request, f: { id: string; schoolId: strin
   const u = req.user!;
   if (f.createdBy === u.id) return true;
   if (u.permissions.has("academic.manage") && (await scopeSchoolIds(req)).includes(f.schoolId)) return true;
+  // صور المفقودات المعروضة وملفات مقالات المجلة المنشورة: لأي مستخدم جوه نطاق المدرسة (المسودات للي رفعها والإدارة)
+  if (!u.schoolId || u.schoolId === f.schoolId) {
+    if (await prisma.lostFoundItem.findFirst({ where: { photoFileIds: { has: f.id }, status: "found", schoolId: f.schoolId }, select: { id: true } })) return true;
+    if (await prisma.magazinePost.findFirst({ where: { mediaFileIds: { has: f.id }, status: "published", schoolId: f.schoolId }, select: { id: true } })) return true;
+  }
   for (const l of await prisma.lesson.findMany({ where: { fileId: f.id }, select: { sectionId: true, publishedAt: true } })) {
     try { if (visibleTo(await courseAccess(req, l.sectionId), l.publishedAt)) return true; } catch { /* مفيش وصول لهذا الدرس */ }
   }
@@ -140,3 +156,9 @@ filesRouter.get("/:id/link", authUser, wrap(async (req, res) => {
 }));
 
 export { cleanupUploads };
+
+// رابط ملف للصفحات العامة (من غير جلسة): توقيع بمعرّف "public" وصلاحية ساعة. بيتولّد بس لملف معروض فعلًا في صفحة عامة.
+export const publicFileUrl = (fileId: string) => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  return `/api/files/${fileId}/raw?uid=public&exp=${exp}&sig=${linkSig(fileId, "public", exp)}`;
+};

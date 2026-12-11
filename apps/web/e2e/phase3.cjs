@@ -12,6 +12,8 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
 // فحص إمكانية الوصول (WCAG 2.1 A وAA) بـaxe على كل صفحة بنزورها. أي مخالفة جسيمة أو حرجة بتفشّل الرحلة.
 const a11y = [];
 const axeCheck = async (page, name) => {
+  // Next بيحط عنوان الصفحة بعد أول رسم أحيانًا، فنستنى لحد ما يتحدد قبل الفحص (غير كده بيطلع document-title كذبًا)
+  await page.waitForFunction(() => document.title.length > 0, null, { timeout: 5000 }).catch(() => undefined);
   await page.addScriptTag({ path: require.resolve("axe-core") });
   const r = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
   for (const v of r.violations) if (["serious", "critical"].includes(v.impact)) a11y.push(`${name}: [${v.impact}] ${v.id} (${v.nodes.length}) ${v.nodes[0].target.join(" ")}`);
@@ -304,6 +306,42 @@ const axeCheck = async (page, name) => {
   tp.once("dialog", (d) => d.accept());
   await tp.locator(".card:has(h3:has-text('حصة المراجعة')) button:has-text('إنهاء وتثبيت الحضور')").click(); await tp.waitForSelector("text=تم تثبيت الحضور");
   console.log("OK groups panel and live session: scheduled, student sees join, attendance locked");
+
+  // المفقودات والمجلة والمساعد (بنسق مكتباتي): الأدمن يضيف، الطالب يطلب ويقرأ، والصفحات العامة من غير دخول
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 9)]);
+  await p.goto(base + "/lost-found"); await p.waitForSelector("#lft");
+  await p.fill("#lft", "حقيبة زرقاء"); await p.fill("#lfp", "الملعب"); await p.setInputFiles("#lfi", { name: "bag.png", mimeType: "image/png", buffer: PNG });
+  await p.click("form.card button.primary"); await p.waitForSelector("text=أُضيف الغرض"); await p.waitForSelector("article[aria-label='حقيبة زرقاء'] img");
+  await axeCheck(p, "lost-found-admin");
+  await sp.goto(base + "/lost-found"); await sp.waitForSelector("article[aria-label='حقيبة زرقاء'] img");
+  await sp.click("button:has-text('هذا غرضي')");
+  await sp.fill("#cn", "منى أحمد محمد علي"); await sp.fill("#cs", "المدرسة"); await sp.fill("#cg", "G4"); await sp.fill("#cc", "4"); await sp.fill("#cl", "أمس");
+  await axeCheck(sp, "lost-found-claim-form");
+  await sp.click("form button.primary:has-text('إرسال الطلب')"); await sp.waitForSelector("text=تم إرسال طلبك إلى مسؤول المفقودات");
+  await p.click("button:has-text('الإعدادات')");
+  await p.locator("label:has-text('تفعيل الرابط العام') input").click();
+  await p.waitForFunction(() => document.body.innerText.includes("/lost-found/"));
+  const lfUrl = (await p.locator("section[aria-labelledby=lf-pub] bdi").textContent()).trim();
+  const pubPage = await ctx.newPage(); watch(pubPage, "public");
+  await pubPage.goto(lfUrl); await pubPage.waitForSelector("article[aria-label='حقيبة زرقاء'] img"); await axeCheck(pubPage, "lost-found-public");
+  if (/منى|الملعب\s*\|/.test((await pubPage.locator("main").innerText()).replace("الملعب", ""))) throw new Error("public lost-found leaked a name");
+  await p.click("button:has-text('طلبات الاستلام')"); await p.waitForSelector("article:has-text('منى أحمد محمد علي')");
+  p.once("dialog", (d) => d.accept()); await p.click("button:has-text('تسليم')"); await p.waitForSelector("text=تم التسليم");
+  console.log("OK lost and found: item with photo, student claim, public link without names, hand over");
+
+  await p.goto(base + "/magazine"); await p.waitForSelector("#mt");
+  await p.fill("#mt", "فوز فريق المدرسة"); await p.fill("#mbd", "حصل فريقنا على المركز الأول."); await p.selectOption("#mk", "competition"); await p.fill("#mtg", "مسابقة");
+  await p.setInputFiles("#mfi", { name: "win.png", mimeType: "image/png", buffer: PNG });
+  await p.click("form.card button.primary:has-text('نشر')"); await p.waitForSelector("text=تم النشر"); await axeCheck(p, "magazine-admin");
+  await sp.goto(base + "/magazine"); await sp.waitForSelector("article[aria-label='فوز فريق المدرسة'] img"); await axeCheck(sp, "magazine-student");
+  await p.click("button:has-text('إعدادات المجلة')"); await p.locator("label:has-text('تفعيل الصفحة العامة') input").click();
+  await p.waitForFunction(() => document.body.innerText.includes("/magazine/"));
+  const mgUrl = (await p.locator("section[aria-labelledby=mg-pub] bdi").textContent()).trim();
+  await pubPage.goto(mgUrl); await pubPage.waitForSelector("article[aria-label='فوز فريق المدرسة'] img"); await axeCheck(pubPage, "magazine-public");
+  console.log("OK magazine: post with photo, student reads, public page");
+
+  await p.goto(base + "/admin/assistant"); await p.waitForSelector("text=غير مفعّل"); await axeCheck(p, "admin-assistant");
+  console.log("OK admin assistant page shows it is off by default");
   idp.close();
 
   // نتيجة فحص إمكانية الوصول

@@ -22,6 +22,8 @@ export const SETTINGS = {
   "consent.version": { type: "string", default: "unreviewed", ar: "إصدار نص موافقة ولي الأمر", en: "Guardian consent text version" },
   // الملفات
   "files.maxUploadMb": { type: "int", default: 200, min: 1, max: 5000, ar: "أقصى حجم لملف محتوى (ميجا)", en: "Max content upload (MB)" },
+  "files.maxLostFoundMb": { type: "int", default: 15, min: 1, max: 100, ar: "أقصى حجم لصورة غرض مفقود (ميجا)", en: "Max lost and found photo (MB)" },
+  "files.maxMagazineMb": { type: "int", default: 100, min: 1, max: 2000, ar: "أقصى حجم لملف في المجلة (ميجا)", en: "Max magazine media file (MB)" },
   "files.maxSubmissionMb": { type: "int", default: 25, min: 1, max: 1000, ar: "أقصى حجم لملف تسليم (ميجا)", en: "Max submission file (MB)" },
   // الإشعارات والرسائل (مشترك)
   "notifications.defaultChannels": { type: "string", default: "push,email", ar: "قنوات الإشعارات الافتراضية (مفصولة بفاصلة)", en: "Default notification channels", shared: true },
@@ -47,9 +49,9 @@ export const SETTINGS = {
   "similarity.flagPercent": { type: "int", default: 60, min: 10, max: 100, ar: "نسبة التشابه اللي تظهر كتنبيه للمعلم", en: "Similarity percent shown as a flag" },
   // المساعد الذكي (مقفول افتراضيًا، والمفتاح السري في Coolify مش هنا)
   "ai.enabled": { type: "bool", default: false, ar: "تفعيل المساعد الذكي على مستوى المنصة", en: "Enable the AI assistant platform-wide" },
-  "ai.model": { type: "string", default: "claude-haiku-5-5", ar: "نموذج المساعد الذكي", en: "AI assistant model" },
-  "ai.dailyTeacherLimit": { type: "int", default: 30, min: 1, max: 1000, ar: "حد الطلبات اليومي للمعلم", en: "Daily requests per teacher" },
-  "ai.dailyStudentLimit": { type: "int", default: 10, min: 1, max: 1000, ar: "حد الأسئلة اليومي للطالب", en: "Daily questions per student" },
+  "ai.dailyAdmin": { type: "int", default: 50, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل أدمن أو معلم في اليوم", en: "AI questions per admin or teacher per day", shared: true },
+  "ai.dailyStudent": { type: "int", default: 20, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل طالب في اليوم", en: "AI questions per student per day", shared: true },
+  "ai.dailySchool": { type: "int", default: 500, min: 1, max: 1000000, ar: "أسئلة المساعد الذكي للمؤسسة كلها في اليوم", en: "AI questions per organization per day", shared: true },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },

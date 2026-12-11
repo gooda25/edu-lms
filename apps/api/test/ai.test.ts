@@ -46,7 +46,7 @@ describe("المساعد الذكي (L3/L4)", () => {
 
   it("سؤال الطالب: من نص شعبته، سقف يومي بيتحجز ويتسترد عند الفشل، وممنوع أثناء اختبار شغال", async () => {
     const { w, t1, mona } = await world(); await enable(w.o.orgId);
-    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudentLimit" }, create: { key: "ai.dailyStudentLimit", value: 2 }, update: { value: 2 } });
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudent" }, create: { key: "ai.dailyStudent", value: 2 }, update: { value: 2 } });
     setAiProvider(fake("البسط هو الرقم العلوي."));
     const ask = () => request(app).post(`/api/courses/${w.A}/ai/ask`).set(auth(mona)).send({ question: "ما هو البسط؟" });
     expect((await ask()).body.answer).toContain("البسط");
@@ -58,12 +58,68 @@ describe("المساعد الذكي (L3/L4)", () => {
     expect((await ask()).status).toBe(200); // ده التاني فعليًا
     expect((await ask()).body.error.code).toBe("ai_limit_reached");
     // أثناء اختبار شغال
-    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudentLimit" }, create: { key: "ai.dailyStudentLimit", value: 50 }, update: { value: 50 } });
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudent" }, create: { key: "ai.dailyStudent", value: 50 }, update: { value: 50 } });
     const q = await request(app).post(`/api/courses/${w.A}/quizzes`).set(auth(t1)).send({ title: "اختبار" });
     await request(app).post(`/api/courses/quizzes/${q.body.id}/questions`).set(auth(t1)).send({ kind: "true_false", text: "س", correctBool: true, points: 1 });
     await request(app).patch(`/api/courses/quizzes/${q.body.id}`).set(auth(t1)).send({ publish: true });
     await request(app).post(`/api/courses/quizzes/${q.body.id}/start`).set(auth(mona));
     expect((await ask()).body.error.code).toBe("ai_blocked_during_quiz");
-    await prisma.platformSetting.deleteMany({ where: { key: { in: ["ai.enabled", "ai.dailyStudentLimit"] } } });
+    await prisma.platformSetting.deleteMany({ where: { key: { in: ["ai.enabled", "ai.dailyStudent"] } } });
+  });
+});
+
+describe("مساعد الإدارة بنسق مكتباتي", () => {
+  const intent = (i: string, params: object = {}) => fake(JSON.stringify({ intent: i, params }));
+  async function adminWorld() {
+    const w = await courseWorld();
+    await enable(w.o.orgId);
+    return { w, admin: w.o.token, t1: await w.login("t1@x.test") };
+  }
+  const ask = (token: string, q = "كام طالب عندنا؟") => request(app).post("/api/admin/assistant/ask").set(auth(token)).send({ question: q });
+
+  it("الرقم من قاعدة البيانات مش من النموذج، والنموذج مابيشوفش بيانات", async () => {
+    const { w, admin } = await adminWorld();
+    setAiProvider(intent("students_count"));
+    const r = await ask(admin);
+    expect(r.status).toBe(200);
+    expect(r.body.intent).toBe("students_count");
+    expect(r.body.data.count).toBe(3); // منى وليلى وعمر
+    expect(r.body.answer).toContain("3");
+    expect(calls.at(-1)!.user).toBe("كام طالب عندنا؟"); // السؤال بس
+    void w;
+    await prisma.platformSetting.deleteMany({ where: { key: "ai.enabled" } });
+  });
+
+  it("سؤال برّه القايمة: «مش عارف» ويتسجّل من غير اسم، ومعلم بدون صلاحية إدارة مايدخلش، ومقفول لو المنصة قفلته", async () => {
+    const { admin, t1, w } = await adminWorld();
+    setAiProvider(intent("write_me_a_poem"));
+    const r = await ask(admin, "اكتب لي قصيدة");
+    expect(r.body.intent).toBe("unknown");
+    expect(r.body.answer).toContain("أقدر أجاوب");
+    const logged = await prisma.assistantUnknownQuestion.findMany();
+    expect(logged.map((l) => l.question)).toEqual(["اكتب لي قصيدة"]);
+    expect(logged[0]).not.toHaveProperty("userId");
+    expect((await ask(t1)).status).toBe(403);
+    await prisma.platformSetting.deleteMany({ where: { key: "ai.enabled" } });
+    expect((await ask(admin)).body.error.code).toBe("ai_disabled");
+    void w;
+  });
+
+  it("الحدود زي مكتباتي: أدمن 50 افتراضي، وسقف المؤسسة، وفشل النموذج مايستهلكش", async () => {
+    const { admin } = await adminWorld();
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailyAdmin" }, create: { key: "ai.dailyAdmin", value: 2 }, update: { value: 2 } });
+    setAiProvider(intent("teachers_count"));
+    expect((await ask(admin)).status).toBe(200);
+    expect((await ask(admin)).status).toBe(200);
+    expect((await ask(admin)).body.error.code).toBe("ai_limit_reached");
+    await prisma.platformSetting.deleteMany({ where: { key: "ai.dailyAdmin" } });
+    await prisma.aiUsage.deleteMany({});
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailySchool" }, create: { key: "ai.dailySchool", value: 1 }, update: { value: 1 } });
+    expect((await ask(admin)).status).toBe(200);
+    const blocked = await ask(admin);
+    expect(blocked.body.error.code).toBe("ai_school_limit_reached");
+    // حجز المستخدم اتسترد لما سقف المؤسسة رفض
+    expect((await prisma.aiUsage.findFirst({ where: { userId: { not: { startsWith: "org:" } } } }))?.count).toBe(1);
+    await prisma.platformSetting.deleteMany({ where: { key: { in: ["ai.dailySchool", "ai.enabled"] } } });
   });
 });
