@@ -8,6 +8,15 @@ const base = "http://localhost:3000";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2-"));
 const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, text); return p; };
 
+
+// فحص إمكانية الوصول (WCAG 2.1 A وAA) بـaxe على كل صفحة بنزورها. أي مخالفة جسيمة أو حرجة بتفشّل الرحلة.
+const a11y = [];
+const axeCheck = async (page, name) => {
+  await page.addScriptTag({ path: require.resolve("axe-core") });
+  const r = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
+  for (const v of r.violations) if (["serious", "critical"].includes(v.impact)) a11y.push(`${name}: [${v.impact}] ${v.id} (${v.nodes.length}) ${v.nodes[0].target.join(" ")}`);
+};
+
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true });
@@ -32,6 +41,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await p.goto(base + "/login");
   await p.fill("#org", code); await p.fill("#em", "admin@ishraq.test"); await p.fill("#pw", pw); await p.click("button.primary");
   await p.waitForSelector("#cpc"); await p.fill("#cpc", pw); await p.fill("#cpn", "Brand-new-pass-1"); await p.click("button.primary");
+  await p.waitForSelector("nav[aria-label]"); await axeCheck(p, "admin-home");
 
   // استيراد: معلمين وطلاب وشعب وتسجيل
   const imp = async (kind, name, text) => {
@@ -61,7 +71,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
 
   const login = async (browserCtx, row, newPw, name) => {
     const pg = await browserCtx.newPage(); watch(pg, name);
-    await pg.goto(base + "/login"); await pg.fill("#org", code); await pg.fill("#em", em(row)); await pg.fill("#pw", pwOf(row)); await pg.click("button.primary");
+    await pg.goto(base + "/login"); await axeCheck(pg, name + "-login"); await pg.fill("#org", code); await pg.fill("#em", em(row)); await pg.fill("#pw", pwOf(row)); await pg.click("button.primary");
     await pg.waitForSelector("#cpc"); await pg.fill("#cpc", pwOf(row)); await pg.fill("#cpn", newPw); await pg.click("button.primary");
     await pg.waitForURL((u) => !u.pathname.includes("change-password"), { timeout: 15000 });
     return pg;
@@ -70,7 +80,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   // المعلمة: وحدة ودرس وتكليف واختبار وإعلان
   const tctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
   const tp = await login(tctx, teacher, "Teach-new-pass-1", "teacher");
-  await tp.goto(base + "/courses"); await tp.click("text=الرياضيات"); await tp.waitForSelector("text=إضافة وحدة");
+  await tp.goto(base + "/courses"); await tp.click("text=الرياضيات"); await tp.waitForSelector("text=إضافة وحدة"); await axeCheck(tp, "course-content");
   await tp.fill("[aria-label='عنوان الوحدة']", "الوحدة الأولى: الكسور"); await tp.click("button:has-text('إضافة وحدة')");
   await tp.waitForSelector("#lm option:nth-child(2)", { state: "attached" });
   await tp.selectOption("#lm", { index: 1 }); await tp.fill("#lt", "مقدمة الكسور"); await tp.fill("#lb", "الكسر جزء من كل."); await tp.click("form:has(#lt) button.primary");
@@ -83,7 +93,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await tp.fill("#at", "واجب الكسور"); await tp.fill("#am", "10");
   const due = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 16); await tp.fill("#ad", due);
   await tp.selectOption("#as", "text"); await tp.fill("#ai", "حل تمرين 1");
-  await tp.click("button:has-text('نشر التكليف')"); await tp.waitForSelector("h3:has-text('واجب الكسور')");
+  await tp.click("button:has-text('نشر التكليف')"); await tp.waitForSelector("h3:has-text('واجب الكسور')"); await axeCheck(tp, "course-assignments");
   console.log("OK teacher published assignment");
 
   await tp.click("button:has-text('الاختبارات')");
@@ -92,12 +102,12 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await tp.selectOption("#qq", { index: 1 }); await tp.fill("#qx", "كم يساوي 1/2 + 1/2؟");
   await tp.fill("[aria-label='الخيار 1']", "1"); await tp.fill("[aria-label='الخيار 2']", "2"); await tp.fill("[aria-label='الخيار 3']", "3");
   await tp.click("form.card button:has-text('إضافة السؤال')"); await tp.waitForSelector("text=أُضيف السؤال");
-  await tp.click("button:has-text('نشر')"); await tp.waitForSelector("button:has-text('النتائج')");
+  await tp.click("button:has-text('نشر')"); await tp.waitForSelector("button:has-text('النتائج')"); await axeCheck(tp, "course-quizzes");
   console.log("OK teacher created and published quiz");
 
   await tp.click("button:has-text('الإعلانات')");
   await tp.fill("#at", "تنبيه"); await tp.fill("#ab", "الاختبار القصير مفتوح الآن."); await tp.click("form.card button.primary");
-  await tp.waitForSelector("text=تم نشر الإعلان");
+  await tp.waitForSelector("text=تم نشر الإعلان"); await axeCheck(tp, "course-announcements");
   console.log("OK teacher posted announcement");
 
   // الطالبة: تقرأ الدرس وتسلّم الواجب وتحل الاختبار
@@ -109,7 +119,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await sp.click("button:has-text('التكليفات')"); await sp.click("button:has-text('فتح')");
   await sp.fill("#st", "الجواب: 3/4"); await sp.click("button.primary:has-text('تسليم')"); await sp.waitForSelector("text=تم التسليم");
   console.log("OK student submitted assignment");
-  await sp.click("button:has-text('الاختبارات')"); await sp.click("button:has-text('ابدأ')"); await sp.waitForSelector("text=الوقت المتبقي");
+  await sp.click("button:has-text('الاختبارات')"); await sp.click("button:has-text('ابدأ')"); await sp.waitForSelector("text=الوقت المتبقي"); await axeCheck(sp, "student-quiz");
   await sp.locator("fieldset label").nth(0).click(); await sp.waitForTimeout(500);
   await sp.screenshot({ path: OUT + "/p3-student-quiz-mobile.png" });
   sp.once("dialog", (d) => d.accept()); await sp.click("button:has-text('تسليم الاختبار')");
@@ -119,7 +129,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   // المعلمة بتصحح وترجّع الدرجة
   await tp.click("button:has-text('التكليفات')"); await tp.click("button:has-text('فتح')");
   await tp.fill("[aria-label='الدرجة']", "9"); await tp.click("button:has-text('تصحيح وتسليم')"); await tp.waitForSelector("text=تم التصحيح");
-  await tp.click("button:has-text('الدرجات')"); await tp.waitForSelector("table");
+  await tp.click("button:has-text('الدرجات')"); await tp.waitForSelector("table"); await axeCheck(tp, "course-grades");
   await tp.screenshot({ path: OUT + "/p3-teacher-gradebook.png" });
   console.log("OK teacher graded and gradebook shows");
 
@@ -138,7 +148,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await gp.waitForSelector("text=واجب الكسور");
   console.log("OK guardian sees child's grades after consent");
   // الملخص اليومي في صفحة ولي الأمر والطالب
-  await gp.goto(base + "/home"); await gp.waitForSelector("h3:has-text('آخر الدرجات')");
+  await gp.goto(base + "/home"); await gp.waitForSelector("h3:has-text('آخر الدرجات')"); await axeCheck(gp, "guardian-home");
   const gsum = await gp.locator("main").innerText();
   if (!/واجب الكسور/.test(gsum) || !/منى أحمد/.test(gsum)) throw new Error("guardian summary missing: " + gsum.slice(0, 300));
   await gp.screenshot({ path: OUT + "/p4-guardian-home-mobile.png" });
@@ -164,7 +174,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
 
   // الترقية السنوية: المعاينة بنتيجة الطالبة بعد إقفال الدرجات (الصف التالي مش معرّف فبتظهر «لا يوجد صف تالي»)
   await p.goto(base + "/admin/promotion"); await p.waitForSelector("text=نسبة النجاح 50%");
-  await p.waitForSelector("td:has-text('منى أحمد')");
+  await p.waitForSelector("td:has-text('منى أحمد')"); await axeCheck(p, "admin-promotion");
   const row = await p.locator("tr:has-text('منى أحمد')").textContent();
   if (!/لا يوجد صف تالي/.test(row)) throw new Error("unexpected promotion preview row: " + row);
   await p.screenshot({ path: OUT + "/p5-promotion-preview.png" });
@@ -207,6 +217,9 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await sso.screenshot({ path: OUT + "/p6-sso-home-mobile.png" });
   console.log("OK single sign-on: guardian from SMS signed in through the identity provider (PKCE) and landed on /home");
   idp.close();
+
+  // نتيجة فحص إمكانية الوصول
+  if (a11y.length) { console.log("A11Y VIOLATIONS (" + a11y.length + "):\n" + [...new Set(a11y)].join("\n")); process.exitCode = 1; } else console.log("OK accessibility: no serious or critical WCAG 2.1 AA violations on the pages visited");
 
   // ملاحظات الكونسول
   if (errors.length) { console.log("CONSOLE ERRORS:\n" + errors.join("\n")); process.exitCode = 1; } else console.log("OK no console errors");
