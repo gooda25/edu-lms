@@ -28,9 +28,9 @@ export function TopBar({ title }: { title: string }) {
       <span className="badge">LMS</span>
       <strong>{title}</strong>
       <span className="spacer" />
-      {session?.kind === "user" && <Link href="/notifications"><button aria-label={t("الإشعارات", "Notifications")}>🔔{unread > 0 ? ` ${unread}` : ""}</button></Link>}
-      <button onClick={() => setLocale(locale === "ar" ? "en" : "ar")} aria-label={t("تبديل اللغة", "Switch language")}>{locale === "ar" ? "EN" : "عربي"}</button>
-      <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={t("تبديل المظهر", "Switch theme")}>{theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")}</button>
+      {session?.kind === "user" && <Link href="/notifications"><button aria-label={unread > 0 ? `${unread} ${t("إشعارات غير مقروءة", "unread notifications")}` : t("الإشعارات", "Notifications")}>🔔{unread > 0 ? ` ${unread}` : ""}</button></Link>}
+      <button onClick={() => setLocale(locale === "ar" ? "en" : "ar")} aria-label={`${locale === "ar" ? "EN" : "عربي"} (${t("تبديل اللغة", "Switch language")})`}>{locale === "ar" ? "EN" : "عربي"}</button>
+      <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`${theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")} (${t("تبديل المظهر", "Switch theme")})`}>{theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")}</button>
       {session && <button onClick={async () => {
         const path = getSession()?.kind === "owner" ? "/owner/panel/logout" : "/auth/logout";
         try { await api(path, { method: "POST", body: {} }); } catch { /* الخروج المحلي يكمل حتى لو الطلب فشل */ }
@@ -72,7 +72,7 @@ export function AdminNav({ permissions }: { permissions: string[] }) {
   return (
     <nav className="tabs" aria-label={t("التنقل", "Navigation")}>
       {NAV.filter(([, , , p]) => permissions.includes(p)).map(([href, ar, en]) => (
-        <Link key={href} href={href}><button aria-current={path === href ? "page" : undefined} aria-selected={path === href}>{t(ar, en)}</button></Link>
+        <Link key={href} href={href}><button aria-current={path === href ? "page" : undefined}>{t(ar, en)}</button></Link>
       ))}
     </nav>
   );

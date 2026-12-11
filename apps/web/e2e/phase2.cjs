@@ -59,7 +59,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await p.waitForSelector("text=تم الإرسال إلى 2 مستلم");
   // العامل بيبعت (مزوّد اللوج): بنستنى النتيجة تظهر
   await p.waitForSelector("button:has-text('أُرسلت (بانتظار التأكيد)')", { timeout: 25000 }).catch(async () => { await p.click("button:has-text('نتيجة التسليم')"); await p.waitForSelector("button:has-text('أُرسلت (بانتظار التأكيد)')", { timeout: 25000 }); });
-  const summary = await p.locator(".card:has(button[aria-selected])").first().textContent();
+  const summary = await p.locator(".card:has(button[aria-pressed])").first().textContent();
   console.log("delivery summary:", summary.replace(/\s+/g, " ").slice(0, 160));
   if (!/في التطبيق فقط:\s*1/.test(summary)) throw new Error("hassan (no consent) should be in-app only: " + summary);
   if (!/أُرسلت \(بانتظار التأكيد\):\s*1/.test(summary)) throw new Error("dad should be 'sent': " + summary);
@@ -76,7 +76,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   console.log("OK guardian bell/inbox and mark read");
   await p.reload(); await p.waitForSelector("button:has-text('نتيجة التسليم')");
   await p.click("button:has-text('نتيجة التسليم')"); await p.waitForSelector("button:has-text('قرأها')");
-  const after = await p.locator("button[aria-selected]").allTextContents();
+  const after = await p.locator("button[aria-pressed]").allTextContents();
   console.log("after read:", JSON.stringify(after.map((x) => x.replace(/\s+/g, " "))));
   console.log("OK admin sees 'read' after guardian opened it");
 

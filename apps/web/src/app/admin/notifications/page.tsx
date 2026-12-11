@@ -87,7 +87,7 @@ export default function AdminNotifications() {
           <div className="card">
             <h3>{sel.title}</h3>
             <div className="row">{Object.entries(sel.outcomes).map(([k, v]) => (
-              <button key={k} aria-selected={filter === k} onClick={() => { setFilter(filter === k ? "" : k); void open(sel.id, filter === k ? "" : k); }}>{tr(OUT, k)}: <b>{v}</b></button>))}</div>
+              <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(filter === k ? "" : k); void open(sel.id, filter === k ? "" : k); }}>{tr(OUT, k)}: <b>{v}</b></button>))}</div>
             <div className="table-wrap" style={{ marginTop: 8 }}><table>
               <thead><tr><th>{t("المستلم", "Recipient")}</th><th>{t("النتيجة", "Outcome")}</th><th>{t("القنوات", "Channels")}</th><th /></tr></thead>
               <tbody>{recs.map((r) => (

@@ -51,7 +51,7 @@ export default function Home() {
         {me.kind === "guardian" && kids.some((k) => !k.consentRequired) && (<>
           <nav className="tabs" aria-label={t("الأبناء", "Children")}>
             {kids.filter((k) => !k.consentRequired).map((k) => (
-              <button key={k.id} aria-selected={sel === k.id} aria-current={sel === k.id ? "true" : undefined} onClick={() => setSel(k.id)}>{k.name}{badges[k.id] ? ` (${badges[k.id]})` : ""}</button>))}
+              <button key={k.id} aria-current={sel === k.id ? "true" : undefined} onClick={() => setSel(k.id)}>{k.name}{badges[k.id] ? ` (${badges[k.id]})` : ""}</button>))}
           </nav>
           {sel && <SummaryView path={`/me/children/${sel}/summary`} locale={locale} onError={setErr} />}
         </>)}

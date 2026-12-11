@@ -34,7 +34,7 @@ export default function CoursePage() {
         <Msg err={err} ok={ok} />
         {info && (<>
           <nav className="tabs" aria-label={t("أقسام المقرر", "Course sections")}>
-            {TABS.map(([k, ar, en]) => <button key={k} aria-selected={tab === k} aria-current={tab === k ? "page" : undefined} onClick={() => { setErr(null); setOk(null); setTab(k); }}>{t(ar, en)}</button>)}
+            {TABS.map(([k, ar, en]) => <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => { setErr(null); setOk(null); setTab(k); }}>{t(ar, en)}</button>)}
           </nav>
           {tab === "content" && <Content c={c} />}
           {tab === "assignments" && <Assignments c={c} />}

@@ -30,3 +30,9 @@ th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border)
 .help .tip { margin-top: 6px; background: var(--warning); color: var(--warning-text); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
 @media (max-width: 600px) { .container { padding: 12px; } th, td { padding: 6px 4px; } .table-wrap { overflow-x: auto; } }
+
+/* تباين WCAG AA: الأبيض على #3B82F6 نسبته 3.7 بس، فالمظهر الفاتح بيستخدم --accent (#2563EB، نسبته 5.2) للشارة والزرار الأساسي.
+   ألوان التصميم المشتركة (design-tokens.json) مبنلمسهاش. */
+:root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); }
+:root[data-theme="dark"] { --btn-pri-aa: var(--btn-pri); }
+.badge, button.primary { background: var(--btn-pri-aa); }
