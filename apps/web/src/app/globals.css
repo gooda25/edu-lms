@@ -23,7 +23,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .topbar a { color: inherit; } /* رابط الجرس جوه الهيدر ياخد لون الهيدر مش لون الروابط (تباين) */
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border); }
-.msg-ok { background: var(--success); color: var(--success-text); padding: 10px 12px; border-radius: 8px; margin: 8px 0; word-break: break-all; }
+.msg-ok { background: var(--success); color: var(--success-text-aa, var(--success-text)); padding: 10px 12px; border-radius: 8px; margin: 8px 0; word-break: break-all; }
 .msg-err { background: var(--danger); color: var(--danger-text-aa, var(--danger-text)); padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
 .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .tabs button[aria-selected="true"], .tabs button[aria-current], .tabs button[aria-pressed="true"] { background: var(--btn-pri-aa, var(--btn-pri)); color: var(--btn-pri-text); }
@@ -34,8 +34,8 @@ th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border)
 
 /* تباين WCAG AA: الأبيض على #3B82F6 نسبته 3.7 بس، فالمظهر الفاتح بيستخدم --accent (#2563EB، نسبته 5.2) للشارة والزرار الأساسي.
    ألوان التصميم المشتركة (design-tokens.json) مبنلمسهاش. */
-:root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); }
-:root[data-theme="dark"] { --btn-pri-aa: var(--btn-pri); }
+:root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); --success-text-aa: #166534; }
+:root[data-theme="dark"] { --btn-pri-aa: var(--btn-pri); --success-text-aa: var(--success-text); }
 .badge, button.primary { background: var(--btn-pri-aa); }
 /* الأحمر #DC2626 على #FEF2F2 نسبته 4.4 (أقل من 4.5)، فالفاتح بيستخدم أحمر أغمق */
 :root, :root[data-theme="light"] { --danger-text-aa: #B91C1C; }

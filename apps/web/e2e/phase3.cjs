@@ -177,7 +177,10 @@ const axeCheck = async (page, name) => {
   // التصحيح: المحتوى ممتاز (6) + العرض جيد (4) = 10 من 11
   await tp.click("button:has-text('التكليفات')");
   const rc2 = tp.locator(".card:has(h3:has-text('عرض تقديمي'))");
-  if (!(await rc2.locator("summary").count())) await rc2.locator("button:has-text('فتح')").click();
+  // الكارت كان مفتوح قبل التسليم (قايمة قديمة)، فنقفله ونفتحه عشان التسليمات تتحمّل من جديد.
+  if (await rc2.locator("button:has-text('إغلاق')").count()) await rc2.locator("button:has-text('إغلاق')").click();
+  await rc2.locator("button:has-text('فتح')").click();
+  await rc2.locator("summary").first().waitFor();
   await rc2.locator("summary").click();
   const fs2 = rc2.locator("fieldset");
   await fs2.nth(0).locator("label:has-text('ممتاز') input").check(); await fs2.nth(1).locator("label:has-text('جيد') input").check();
