@@ -94,6 +94,16 @@ integrationAdminRouter.post("/outbox/:id/retry", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// الإيقاف الإداري الجاي من SMS: مين موقوف دلوقتي (بدون أي سبب مالي، السبب «إداري» بس)
+integrationAdminRouter.get("/holds", wrap(async (req, res) => {
+  const { take, skip } = paging(req, 50);
+  const where = { orgId: req.user.orgId, status: "active" };
+  const [rows, total] = await Promise.all([prisma.accessHold.findMany({ where, orderBy: { since: "desc" }, take, skip }), prisma.accessHold.count({ where })]);
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.studentId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.user.orgId }, select: { honorAccessHolds: true } });
+  res.json({ enabled: org.honorAccessHolds, ...listOf(rows.map((r) => ({ studentId: r.studentId, name: names.get(r.studentId) ?? "", since: r.since })), total) });
+}));
+
 // ---------- معالج الترحيل من محلي إلى SMS ----------
 // الأحداث بتتخزّن في وضع staging. المعاينة بتطابق طلاب LMS الموجودين بكود الطالب (مرة واحدة)، والتأكيد
 // بيربطهم بمعرّف SMS من غير ما يتغيّر المعرّف الداخلي (فالدرجات والتسليمات تفضل ماسكة بأصحابها)، وبعدها بتتطبّق الأحداث.

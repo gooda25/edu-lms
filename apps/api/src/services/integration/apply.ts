@@ -158,6 +158,20 @@ export async function applyEvent(link: ProductLink, ev: Ev): Promise<void> {
       return applyStudent(link, ev);
     case "guardian.created": case "guardian.updated": case "guardian.linked": case "guardian.unlinked":
       return applyGuardian(link, ev);
+    case "student.access_held": case "student.access_released": {
+      const holdId = str(d.holdId), ext = str(d.studentId);
+      if (!holdId || !ext) throw new Error("hold_invalid");
+      const st = await userBy(orgId, "student", ext);
+      if (!st) throw new Pending("student_missing");
+      const released = ev.type === "student.access_released";
+      // الفك بيكسب دايمًا مهما كان ترتيب الوصول (حدث إيقاف قديم ميرجّعش إيقاف اتفكّ)
+      await prisma.accessHold.upsert({ where: { orgId_holdId: { orgId, holdId } },
+        update: released ? { status: "released", releasedAt: new Date(str(d.releasedAt) || Date.now()) } : {},
+        create: released ? { orgId, studentId: st.id, holdId, status: "released", releasedAt: new Date(str(d.releasedAt) || Date.now()) } : { orgId, studentId: st.id, holdId, status: "active", since: new Date(str(d.since) || Date.now()) } });
+      // بنقفل جلسات الطالب المفتوحة عشان الإيقاف يسري فورًا لو المؤسسة بتستقبله
+      if (!released && (await prisma.organization.findUnique({ where: { id: orgId }, select: { honorAccessHolds: true } }))?.honorAccessHolds) await prisma.refreshToken.updateMany({ where: { userId: st.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      return;
+    }
     case "attendance.recorded": {
       const recs: any[] = Array.isArray(d.records) ? d.records : [];
       const date = DATE(d.date), cls = `section:${str(d.sectionId)}`;

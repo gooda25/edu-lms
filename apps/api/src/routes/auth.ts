@@ -1,3 +1,4 @@
+import { assertNotHeld } from "../services/accessHold";
 import { Router } from "express";
 import { z } from "zod";
 import { t } from "@lms/shared";
@@ -40,7 +41,7 @@ authRouter.post("/login", wrap(async (req, res) => {
   const orgId = await resolveOrgId(b.orgId);
   const u = orgId ? await prisma.user.findUnique({
     where: { orgId_email: { orgId, email: b.email.toLowerCase() } },
-    select: { id: true, orgId: true, status: true, passwordHash: true, totpSecret: true, totpEnabled: true, failedLogins: true, lockedUntil: true, mustChangePw: true },
+    select: { id: true, orgId: true, kind: true, status: true, passwordHash: true, totpSecret: true, totpEnabled: true, failedLogins: true, lockedUntil: true, mustChangePw: true },
   }) : null;
   if (!u || u.status !== "active") throw bad;
   if (u.lockedUntil && u.lockedUntil > new Date())
@@ -61,6 +62,7 @@ authRouter.post("/login", wrap(async (req, res) => {
   if (u.totpEnabled && !(b.totp && u.totpSecret && checkTotp(u.totpSecret, b.totp)))
     throw new HttpError(401, "two_factor_invalid", "رمز التحقق مطلوب أو غير صحيح", "2FA code required or invalid");
   await prisma.user.update({ where: { id: u.id }, data: { failedLogins: 0, lockedUntil: null } });
+  await assertNotHeld(u); // بعد التحقق من كلمة السر عشان ما نكشفش حالة الحساب لغير صاحبه
   await audit(req, { action: "auth.login", orgId: u.orgId, actorId: u.id });
   res.json({ ...(await issueTokens(req, res, u.id)), mustChangePassword: u.mustChangePw });
 }));
@@ -84,6 +86,8 @@ authRouter.post("/refresh", wrap(async (req, res) => {
   if (row.expiresAt < new Date()) throw bad;
   const claimed = await prisma.refreshToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: new Date() } });
   if (claimed.count !== 1) throw bad;
+  const owner = await prisma.user.findUnique({ where: { id: row.userId }, select: { id: true, orgId: true, kind: true } });
+  if (owner) await assertNotHeld(owner);
   res.json(await issueTokens(req, res, row.userId));
 }));
 

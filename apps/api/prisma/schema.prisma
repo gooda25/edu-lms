@@ -25,6 +25,8 @@ model Organization {
   dpoEmail        String?
   // سياسة الترقية السنوية للمؤسسة: { auto, passPercent, maxFailedSubjects }، وغير المحدد بيجي من إعدادات المنصة
   promotionPolicy Json?
+  // استقبال إيقاف الطلاب من SMS: مقفول افتراضيًا. لو مقفول بنتجاهل الحدثين.
+  honorAccessHolds Boolean @default(false)
   createdAt       DateTime @default(now())
 
   schools School[]
@@ -1127,4 +1129,20 @@ model SsoTicket {
   usedAt    DateTime?
 
   @@map("sso_tickets")
+}
+
+// إيقاف إداري للطالب جاي من SMS (سبب عام دايمًا، مفيش أي بيانات مالية). بنحتفظ بيه حتى لو الميزة مقفولة، والمنع بيتحسب لحظة الطلب.
+model AccessHold {
+  id         String    @id @default(uuid())
+  orgId      String
+  studentId  String
+  holdId     String // معرّف الإيقاف عند SMS
+  status     String    @default("active") // active | released
+  since      DateTime?
+  releasedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([orgId, holdId])
+  @@index([orgId, studentId, status])
+  @@map("access_holds")
 }

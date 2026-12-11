@@ -91,7 +91,7 @@ adminRouter.get("/features/ping", requireFeature("lms.core"), (_req, res) => res
 
 // إعدادات المؤسسة (المنهج، مسؤول حماية البيانات، التقويم). لمدير المؤسسة بس.
 adminRouter.get("/org", requirePermission("org.manage"), wrap(async (req, res) => {
-  res.json(await prisma.organization.findUniqueOrThrow({ where: { id: req.user!.orgId }, select: { id: true, code: true, name: true, institutionType: true, country: true, timezone: true, calendar: true, weekendDays: true, curriculum: true, dpoName: true, dpoEmail: true, isDemo: true } }));
+  res.json(await prisma.organization.findUniqueOrThrow({ where: { id: req.user!.orgId }, select: { honorAccessHolds: true, promotionPolicy: true, id: true, code: true, name: true, institutionType: true, country: true, timezone: true, calendar: true, weekendDays: true, curriculum: true, dpoName: true, dpoEmail: true, isDemo: true } }));
 }));
 adminRouter.put("/org", requirePermission("org.manage"), wrap(async (req, res) => {
   if (req.user!.schoolId) throw new HttpError(403, "organization_admin_only", "مدير مؤسسة فقط", "Organization admin only");
@@ -102,6 +102,7 @@ adminRouter.put("/org", requirePermission("org.manage"), wrap(async (req, res) =
     timezone: z.string().refine((z) => { try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }).optional(),
     dpoName: z.string().min(2).max(120).nullable().optional(),
     dpoEmail: z.string().email().nullable().optional(),
+    honorAccessHolds: z.boolean().optional(),
     promotionPolicy: z.object({ auto: z.boolean(), passPercent: z.number().min(0).max(100), maxFailedSubjects: z.number().int().min(0).max(20) }).partial().nullable().optional(),
   }).parse(req.body);
   const { promotionPolicy, ...rest } = b;

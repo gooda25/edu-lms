@@ -58,6 +58,9 @@ export async function authUser(req: Request, _res: Response, next: NextFunction)
     });
     if (!u || u.status !== "active" || u.org.status !== "active")
       throw new HttpError(401, "account_disabled", "الحساب غير مفعّل", "Account disabled");
+    // طالب موقوف إداريًا (لو المؤسسة بتستقبل الإيقاف): كل الطلبات ممنوعة والبيانات محفوظة
+    if (u.kind === "student" && u.org.honorAccessHolds && (await prisma.accessHold.findFirst({ where: { orgId: u.orgId, studentId: u.id, status: "active" }, select: { id: true } })))
+      throw new HttpError(403, "access_held", "حسابك موقوف إداريًا. تواصل مع إدارة المدرسة.", "Your account is on an administrative hold. Please contact the school administration.");
     const permissions = new Set(u.roles.flatMap((r) => r.role.permissions));
     req.user = { id: u.id, orgId: u.orgId, schoolId: u.schoolId, permissions, locale: u.locale as "ar" | "en", mustChangePw: u.mustChangePw, kind: u.kind };
     // كلمة المرور المؤقتة: مفيش غير تغييرها (ومعرفة الحالة) لحد ما تتغيّر

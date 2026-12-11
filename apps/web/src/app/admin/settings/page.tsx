@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { useUserSession } from "@/lib/useUserSession";
 
-type Org = { code: string; name: string; institutionType: string; country: string; timezone: string; calendar: string; weekendDays: number[]; curriculum: string | null; dpoName: string | null; dpoEmail: string | null };
+type Org = { code: string; name: string; institutionType: string; country: string; timezone: string; calendar: string; weekendDays: number[]; curriculum: string | null; dpoName: string | null; dpoEmail: string | null; honorAccessHolds?: boolean };
 const DAYS: [number, string, string][] = [[6, "السبت", "Saturday"], [0, "الأحد", "Sunday"], [1, "الاثنين", "Monday"], [2, "الثلاثاء", "Tuesday"], [3, "الأربعاء", "Wednesday"], [4, "الخميس", "Thursday"], [5, "الجمعة", "Friday"]];
 
 export default function Settings() {
@@ -20,7 +20,7 @@ export default function Settings() {
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!o) return; setErr(null); setOk(null);
     try {
-      await api("/admin/org", { method: "PUT", body: { curriculum: o.curriculum || null, calendar: o.calendar, weekendDays: o.weekendDays, timezone: o.timezone, dpoName: o.dpoName || null, dpoEmail: o.dpoEmail || null }, locale });
+      await api("/admin/org", { method: "PUT", body: { curriculum: o.curriculum || null, calendar: o.calendar, weekendDays: o.weekendDays, timezone: o.timezone, dpoName: o.dpoName || null, dpoEmail: o.dpoEmail || null, honorAccessHolds: !!o.honorAccessHolds }, locale });
       setOk(t("تم الحفظ", "Saved"));
     } catch (x: any) { setErr(x.message); }
   }
@@ -51,6 +51,13 @@ export default function Settings() {
             <div className="grid2">
               <div><label htmlFor="dn">{t("الاسم", "Name")}</label><input id="dn" value={o.dpoName ?? ""} onChange={(e) => setO({ ...o, dpoName: e.target.value })} /></div>
               <div><label htmlFor="de">{t("البريد", "Email")}</label><input id="de" type="email" dir="ltr" value={o.dpoEmail ?? ""} onChange={(e) => setO({ ...o, dpoEmail: e.target.value })} /></div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--text)" }}>
+                <input id="hold" type="checkbox" style={{ width: "auto" }} checked={!!o.honorAccessHolds} onChange={(e) => setO({ ...o, honorAccessHolds: e.target.checked })} />
+                {t("استقبال إيقاف الطلاب الإداري من SMS", "Accept administrative student holds from SMS")}
+                <HelpTip>{t("عند التفعيل، الطالب الذي يوقفه نظام SMS لا يستطيع الدخول أو التسليم أو أداء الاختبارات، وتبقى بياناته ودرجاته كما هي، ويعود كل شيء فور فك الإيقاف. الميزة مقفولة افتراضيًا. ولي الأمر يظل يرى نتائج ابنه.", "When on, a student held by SMS cannot sign in, submit, or take quizzes. Their data and grades stay intact and everything returns as soon as the hold is released. Off by default. Guardians can still see their child's results.")}</HelpTip>
+              </label>
             </div>
             <p><button className="primary">{t("حفظ", "Save")}</button></p>
           </form>)}
