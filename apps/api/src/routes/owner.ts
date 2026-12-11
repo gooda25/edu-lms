@@ -1,3 +1,4 @@
+import { DATA_REGIONS, defaultCurrency, defaultDataRegion, orgProfile } from "../core/region";
 import { isSettingKey, parseSetting, SETTINGS } from "../core/settingsRegistry";
 import { encryptField } from "../core/crypto";
 import { webhookUrlProblem } from "../core/safeUrl";
@@ -77,7 +78,11 @@ ownerRouter.get("/orgs", wrap(async (_req, res) => {
 const createOrg = z.object({
   name: z.string().min(2),
   institutionType: z.enum(["school", "university", "institute"]).default("school"),
-  country: z.string().length(2).default("EG"),
+  nameEn: z.string().min(2).max(120).optional(),
+  country: z.string().length(2).transform((c) => c.toUpperCase()).default("EG"),
+  currency: z.string().regex(/^[A-Za-z]{3}$/).transform((c) => c.toUpperCase()).optional(), // ISO 4217، والافتراضي من البلد
+  locale: z.enum(["ar", "en"]).default("ar"),
+  dataRegion: z.enum(DATA_REGIONS).optional(), // مكان استضافة البيانات، والافتراضي من البلد
   timezone: z.string().default("Africa/Cairo"),
   adminEmail: z.string().email(),
   adminName: z.string().min(2),
@@ -96,7 +101,7 @@ ownerRouter.post("/orgs", wrap(async (req, res) => {
     const org = await tx.organization.create({
       data: {
         code: newOrgCode(),
-        name: b.name, institutionType: b.institutionType, country: b.country, timezone: b.timezone, isDemo: b.isDemo ?? false,
+        name: b.name, nameEn: b.nameEn ?? null, institutionType: b.institutionType, country: b.country, currency: b.currency ?? defaultCurrency(b.country), locale: b.locale, dataRegion: b.dataRegion ?? defaultDataRegion(b.country), timezone: b.timezone, isDemo: b.isDemo ?? false,
         license: { create: { plan: "trial", features: d.features ?? [], maxStudents: d.maxStudents ?? null, storageMb: d.storageMb ?? null, expiresAt: d.days ? new Date(Date.now() + d.days * 864e5) : null } },
       },
     });
@@ -115,6 +120,19 @@ ownerRouter.post("/orgs", wrap(async (req, res) => {
   res.status(201).json({ orgId: out.org.id, code: out.org.code, schoolId: out.school.id, adminId: out.admin.id, initialPassword: password });
 }));
 
+// تغيير الدولة والعملة ومكان البيانات: قرار تعاقدي بيمرّ على المالك بسبب مكتوب وبيتسجّل. العميل مبيغيّرهمش بنفسه.
+ownerRouter.put("/orgs/:id/profile", wrap(async (req, res) => {
+  const b = z.object({
+    country: z.string().length(2).transform((c) => c.toUpperCase()).optional(), currency: z.string().regex(/^[A-Za-z]{3}$/).transform((c) => c.toUpperCase()).optional(),
+    dataRegion: z.enum(DATA_REGIONS).optional(), nameEn: z.string().min(2).max(120).nullable().optional(), reason: z.string().trim().min(5).max(300),
+  }).parse(req.body);
+  const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
+  if (!org) throw new HttpError(404, "tenant_not_found", "المؤسسة غير موجودة", "Tenant not found");
+  const { reason, ...data } = b;
+  const o = await prisma.organization.update({ where: { id: org.id }, data });
+  await audit(req, { action: "organization.profile_changed", orgId: org.id, targetType: "Organization", targetId: org.id, meta: { ...data, reason, from: { country: org.country, currency: org.currency, dataRegion: org.dataRegion } } });
+  res.json(orgProfile(o));
+}));
 ownerRouter.put("/orgs/:id/license", wrap(async (req, res) => {
   const b = z.object({
     plan: z.string(), features: z.array(z.string()), maxStudents: z.number().int().positive().nullable(),

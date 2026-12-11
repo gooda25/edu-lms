@@ -1,5 +1,6 @@
 // Owner API v1 (docs/shared/OWNER_PANELS.md): توكن خدمة للوحة الأم، قراءة مجمّعة وأوامر موقّعة.
 // مفيش بيانات أشخاص هنا: أعداد ومؤشرات بس (قانون 151/2020).
+import { orgProfile } from "../core/region";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { audit } from "../core/audit";
@@ -41,7 +42,7 @@ ownerV1Router.get("/health", scope("read"), wrap(async (_req, res) => {
 }));
 
 const tenantOut = (o: any) => ({
-  id: o.id, code: o.code, name: o.name, type: o.institutionType, country: o.country, status: o.status,
+  id: o.id, code: o.code, name: o.name, type: o.institutionType, status: o.status, ...orgProfile(o),
   license: o.license ? { plan: o.license.plan, features: o.license.features, expiresAt: o.license.expiresAt } : null,
   users: o._count.users,
 });

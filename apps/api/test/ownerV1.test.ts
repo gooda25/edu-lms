@@ -36,7 +36,7 @@ describe("Owner API v1", () => {
     expect(t.status).toBe(200);
     expect(t.body.total).toBe(1);
     expect(t.body.items[0]).toMatchObject({ id: a.orgId, type: "school", users: 1 });
-    expect((await request(app).get(`/api/owner/v1/tenants/${a.orgId}`).set(auth(tk.token))).body).toMatchObject({ id: a.orgId, code: a.code });
+    expect((await request(app).get(`/api/owner/v1/tenants/${a.orgId}`).set(auth(tk.token))).body).toMatchObject({ id: a.orgId, code: a.code, country: "EG", currency: "EGP", locale: "ar", dataRegion: "eg", privacyRegime: "eg_law151", timezone: "Africa/Cairo" });
     expect((await request(app).get("/api/owner/v1/tenants/nope").set(auth(tk.token))).body.error.code).toBe("tenant_not_found");
     expect((await request(app).get("/api/owner/v1/tenants?take=1&skip=1").set(auth(tk.token))).body.items).toEqual([]);
     expect(JSON.stringify(t.body)).not.toMatch(/a@a\.test|email|passwordHash/);

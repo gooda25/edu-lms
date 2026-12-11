@@ -13,8 +13,13 @@ model Organization {
   // كود قصير للدخول (بدل المعرّف الطويل)
   code            String   @unique
   name            String
+  nameEn          String?
   institutionType String   @default("school") // school | university | institute
   country         String   @default("EG")
+  // ملف المؤسسة الموحد مع SMS ومكتباتي: العملة (ISO 4217) ولغة الواجهة الافتراضية ومكان استضافة البيانات
+  currency        String   @default("EGP")
+  locale          String   @default("ar")
+  dataRegion      String   @default("eg") // eg | sa | ae | qa | kw | om | bh | eu
   timezone        String   @default("Africa/Cairo")
   calendar        String   @default("gregorian") // gregorian | hijri
   weekendDays     Int[]    @default([5, 6]) // 0=الأحد ... 6=السبت
