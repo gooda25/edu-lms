@@ -1,6 +1,7 @@
 // الصلاحيات اللي بيتبني عليها RBAC. الدور = مجموعة منها وقابل للتعديل لكل مؤسسة.
 export const PERMISSIONS = [
   "org.manage",
+  "privacy.manage",
   "school.manage",
   "user.view",
   "user.manage",

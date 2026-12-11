@@ -73,3 +73,10 @@ export function verifyLink(fileId: string, userId: string, exp: number, sig: str
   const a = Buffer.from(linkSig(fileId, userId, exp)), b = Buffer.from(sig);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+// مسح ملف مخزّن (حق الحذف): بنمسح الملف من القرص والسطر، ومبنطلعش برّه فولدر الرفع
+export async function removeStoredFile(file: { id: string; path: string }) {
+  const full = path.resolve(root(), file.path);
+  if (full.startsWith(path.resolve(root()) + path.sep)) await fsp.rm(full, { force: true });
+  await prisma.fileObject.deleteMany({ where: { id: file.id } });
+}

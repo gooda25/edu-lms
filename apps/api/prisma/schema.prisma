@@ -79,6 +79,8 @@ model User {
   // source=sms لما SMS يبقى صاحب السجل، وexternalId هو معرّفه هناك
   source       String    @default("local")
   externalId   String?
+  // لما بيانات الشخص اتمسحت (حق الحذف GDPR/PDPL/151): الحساب متوقف ومجهول، والسجل الأكاديمي بيفضل من غير هوية
+  erasedAt     DateTime?
   createdAt    DateTime  @default(now())
 
   org              Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)

@@ -1,5 +1,6 @@
 import type { Prisma, ProductLink } from "@prisma/client";
 import { prisma } from "../../core/db";
+import { ERASED_NAME, erasePerson } from "../privacy";
 
 // تطبيق أحداث SMS (الأشخاص والهيكل والحضور) على بيانات LMS. كل حدث "إنشاء" هنا upsert بالمعرّف الخارجي
 // لأن التسليم at-least-once ومن غير ترتيب. لو الحدث محتاج حاجة لسه ما وصلتش بنرمي Pending وبنعيده بعدين.
@@ -59,6 +60,9 @@ async function applyStudent(link: ProductLink, ev: Ev) {
   const status = ev.type === "student.graduated" ? "graduated" : ev.type === "student.promoted" ? (d.outcome === "graduated" ? "graduated" : "active") : ["active", "graduated", "transferred", "withdrawn"].includes(str(d.status)) ? str(d.status) : undefined;
   const name = str(d.fullName) || undefined, code = str(d.code) || undefined;
   let u = await userBy(orgId, "student", ext);
+  // SMS مسح هوية الشخص عنده (اسم «بيانات محذوفة»): بنمسح بياناته عندنا كمان، وبعدها منقبلش أي تحديث لنفس الشخص
+  if (u?.erasedAt) return;
+  if (name === ERASED_NAME) { if (u) await erasePerson(orgId, u.id); return; }
   if (!u) {
     if (!name || !code) throw new Pending("student_incomplete"); // حدث تحديث وصل قبل الإنشاء
     const email = await emailFor(orgId, str(d.email), `sms-${ext}@noreply.invalid`);
@@ -98,6 +102,8 @@ async function applyGuardian(link: ProductLink, ev: Ev) {
   const schoolId = await schoolFor(link, ev.schoolId);
   const u = await userBy(orgId, "guardian", ext);
   const name = str(d.fullName) || undefined;
+  if (u?.erasedAt) return;
+  if (name === ERASED_NAME) { if (u) await erasePerson(orgId, u.id); return; }
   if (!u) {
     if (!name) throw new Pending("guardian_incomplete");
     const email = await emailFor(orgId, str(d.email), `sms-${ext}@noreply.invalid`);
