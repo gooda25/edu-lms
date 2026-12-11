@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
 import { prisma } from "../../core/db";
 import { getSetting } from "../../core/settings";
+import { DEFAULT_CHANNELS as CORE_DEFAULT_CHANNELS, DEFAULT_RETRY_MINUTES, STUCK_SENDING_MINUTES, retryDelayMinutes } from "@lms/core";
 import { EXTERNAL_CHANNELS, getProvider, type Channel } from "./providers";
 import type { Category } from "./templates";
 
-const DEFAULT_CHANNELS: Channel[] = ["push", "email"]; // الـSMS بيكلّف، فمش افتراضي
-const DEFAULT_RETRY_MIN = [1, 5, 30, 120, 720];
-const STUCK_MIN = 10;
+// الافتراضيات من النواة المشتركة (الـSMS بيكلّف فمش افتراضي)
+const DEFAULT_CHANNELS: Channel[] = [...CORE_DEFAULT_CHANNELS];
+const DEFAULT_RETRY_MIN = [...DEFAULT_RETRY_MINUTES];
+const STUCK_MIN = STUCK_SENDING_MINUTES;
 
 export type Recipient = { id: string; email: string; phone: string | null; locale: string; kind: string };
 type Ctx = { user: Recipient; tz: string; channels: Channel[]; quietStart: string | null; quietEnd: string | null; muted: string[]; devices: string[]; hasCommsConsent: boolean };
@@ -164,8 +166,9 @@ async function sendOne(id: string, now: Date, retry: number[]): Promise<"sent" |
   const d = await prisma.notificationDelivery.findUniqueOrThrow({ where: { id }, include: { notification: true } });
   const ctx = (await loadContexts(d.orgId, [d.notification.recipientId])).get(d.notification.recipientId);
   const fail = async (error: string, permanent: boolean): Promise<"retry" | "failed"> => {
-    if (!permanent && d.attempts <= retry.length) {
-      const next = new Date(now.getTime() + retry[d.attempts - 1]! * 60000);
+    const delay = permanent ? null : retryDelayMinutes(d.attempts, retry);
+    if (delay !== null) {
+      const next = new Date(now.getTime() + delay * 60000);
       await prisma.notificationDelivery.update({ where: { id }, data: { status: "queued", nextAttemptAt: next, lastError: error } });
       await event(id, "retry_scheduled", { attempt: d.attempts, error, nextAttemptAt: next.toISOString() }, now);
       return "retry";
@@ -181,7 +184,7 @@ async function sendOne(id: string, now: Date, retry: number[]): Promise<"sent" |
   const provider = getProvider(d.channel as Channel);
   if (!provider) return fail("provider_not_configured", true);
   try {
-    const res = await provider.send({ channel: d.channel as Channel, to: addr.to, title: d.notification.title, body: d.notification.body, locale: d.notification.locale, notificationId: d.notificationId, deliveryId: id });
+    const res = await provider.send({ channel: d.channel as Channel, to: addr.to, title: d.notification.title, body: d.notification.body, locale: (d.notification.locale === "en" ? "en" : "ar"), notificationId: d.notificationId, deliveryId: id });
     if (!res.ok) return fail(res.error, res.permanent);
     const delivered = !!res.delivered;
     await prisma.notificationDelivery.update({ where: { id }, data: { status: delivered ? "delivered" : "sent", provider: provider.name, providerMessageId: res.providerMessageId, sentAt: now, deliveredAt: delivered ? now : null, lastError: null, nextAttemptAt: null } });

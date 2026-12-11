@@ -12,6 +12,7 @@
     "db:deploy": "prisma migrate deploy"
   },
   "dependencies": {
+    "@lms/core": "*",
     "@lms/shared": "*",
     "@prisma/client": "^6.0.0",
     "@types/nodemailer": "^8.0.2",

@@ -1,31 +1,14 @@
 // مزوّدو القنوات الخارجية. المزوّد الفعلي (بريد، SMS، push، واتساب) بيتسجّل هنا لما أحمد يختار الحساب.
 // لحد ذلك أي قناة من غير مزوّد بتفشل بصراحة (provider_not_configured) وبتتحوّل لقناة بديلة.
-export type Channel = "in_app" | "push" | "email" | "sms" | "whatsapp";
-export const EXTERNAL_CHANNELS: Channel[] = ["push", "email", "sms", "whatsapp"];
+// النوع وسجل المزوّدين من النواة المشتركة (packages/core)، فمزوّد واحد يخدم LMS وSMS بنفس الواجهة.
+import { EXTERNAL_CHANNELS as CORE_EXTERNAL, NOTIFICATION_CHANNELS, getProvider, setProvider, type NotificationChannel, type NotificationProvider, type SendRequest, type SendResult } from "@lms/core";
 
-export type SendInput = {
-  channel: Channel;
-  // email: العنوان، sms/whatsapp: الرقم، push: رموز الأجهزة
-  to: string[];
-  title: string;
-  body: string;
-  locale: string;
-  notificationId: string;
-  deliveryId: string;
-};
-export type SendResult =
-  | { ok: true; providerMessageId: string; delivered?: boolean }
-  | { ok: false; permanent: boolean; error: string };
-
-export interface NotificationProvider {
-  name: string;
-  send(input: SendInput): Promise<SendResult>;
-}
-
-const registry = new Map<Channel, NotificationProvider>();
-export const setProvider = (channel: Channel, p: NotificationProvider | null) => (p ? registry.set(channel, p) : registry.delete(channel));
-export const getProvider = (channel: Channel) => registry.get(channel);
-export const clearProviders = () => registry.clear();
+export type Channel = NotificationChannel;
+export type SendInput = SendRequest;
+export type { NotificationProvider, SendResult };
+export const EXTERNAL_CHANNELS: Channel[] = [...CORE_EXTERNAL];
+export { getProvider, setProvider };
+export const clearProviders = () => { for (const c of NOTIFICATION_CHANNELS) setProvider(c, null); };
 
 // مزوّد تطوير بيكتب في اللوج بس، ومبيأكدش وصول (sent فقط)
 export const logProvider = (name = "log"): NotificationProvider => ({
