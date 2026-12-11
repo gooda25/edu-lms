@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "../../core/db";
 import { getSetting } from "../../core/settings";
-import { DEFAULT_CHANNELS as CORE_DEFAULT_CHANNELS, DEFAULT_RETRY_MINUTES, STUCK_SENDING_MINUTES, retryDelayMinutes } from "@lms/core";
+import { DEFAULT_CHANNELS as CORE_DEFAULT_CHANNELS, DEFAULT_RETRY_MINUTES, STUCK_SENDING_MINUTES, aggregateStatus, retryDelayMinutes, type AggregateStatus, type DeliveryStatus } from "@lms/core";
 import { EXTERNAL_CHANNELS, getProvider, type Channel } from "./providers";
 import type { Category } from "./templates";
 
@@ -225,14 +225,11 @@ export async function retryDelivery(id: string, now = new Date()) {
   return r.count === 1;
 }
 
-// الحالة النهائية للمستلم من كل قنواته، بصياغة صادقة: delivered معناها المزوّد أكّد، مش إن الأب قرا
-export function outcomeOf(deliveries: { channel: string; status: string }[]): "read" | "delivered" | "sent" | "pending" | "in_app_only" {
-  const ext = deliveries.filter((d) => d.channel !== "in_app");
+// الحالة النهائية للمستلم: التجميع للقنوات الخارجية من النواة المشتركة، وفوقه قاعدة LMS المحلية:
+// قراءة الرسالة جوه التطبيق (سطر in_app حالته read) بتتحسب «قرأها». صادقة: delivered معناها المزوّد أكّد، مش إن الأب قرا.
+export function outcomeOf(deliveries: { channel: string; status: string }[]): AggregateStatus {
   if (deliveries.some((d) => d.status === "read")) return "read";
-  if (ext.some((d) => d.status === "delivered")) return "delivered";
-  if (ext.some((d) => d.status === "sent")) return "sent";
-  if (ext.some((d) => ["queued", "sending"].includes(d.status))) return "pending";
-  return "in_app_only";
+  return aggregateStatus(deliveries as { channel: Channel; status: DeliveryStatus }[]);
 }
 
 // حلقة العامل: بتشتغل في السيرفر الحقيقي بس (مش في الاختبارات)

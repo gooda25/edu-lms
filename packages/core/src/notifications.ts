@@ -42,7 +42,11 @@ export function parseChannels(raw: string | null | undefined): NotificationChann
 /** مدد الإعادة من نص إعداد مثل "1,5,30"؛ أي قيمة غير صالحة بترجّع الافتراضي كله. */
 export function parseRetryMinutes(raw: string | null | undefined): number[] {
   if (!raw || !raw.trim()) return [...DEFAULT_RETRY_MINUTES];
-  const parts = raw.split(",").map((s) => Number(s.trim()));
+  // نص مفصول بفواصل ("1,5,30") أو مصفوفة JSON ("[1,5,30]")، عشان المنتجين يستخدموا نفس الدالة.
+  let list: unknown[];
+  if (raw.trim().startsWith("[")) { try { const j = JSON.parse(raw); if (!Array.isArray(j)) return [...DEFAULT_RETRY_MINUTES]; list = j; } catch { return [...DEFAULT_RETRY_MINUTES]; } }
+  else list = raw.split(",").map((x) => x.trim());
+  const parts = list.map((x) => (typeof x === "number" ? x : Number(x)));
   if (parts.some((n) => !Number.isInteger(n) || n < 1 || n > 10080)) return [...DEFAULT_RETRY_MINUTES];
   return parts;
 }

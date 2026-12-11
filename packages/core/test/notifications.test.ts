@@ -17,6 +17,9 @@ describe("إشعارات مشتركة", () => {
     expect(parseChannels("")).toEqual(["push", "email"]);
     expect(parseRetryMinutes("2,10")).toEqual([2, 10]);
     expect(parseRetryMinutes("2,x")).toEqual([1, 5, 30, 120, 720]);
+    expect(parseRetryMinutes("[2, 10]")).toEqual([2, 10]);
+    expect(parseRetryMinutes("[2,\"x\"]")).toEqual([1, 5, 30, 120, 720]);
+    expect(parseRetryMinutes("[broken")).toEqual([1, 5, 30, 120, 720]);
   });
   it("جدول الإعادة", () => {
     const r = [1, 5, 30];
