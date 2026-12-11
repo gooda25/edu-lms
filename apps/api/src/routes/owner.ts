@@ -1,3 +1,4 @@
+import { isSettingKey, parseSetting, SETTINGS } from "../core/settingsRegistry";
 import { encryptField } from "../core/crypto";
 import { webhookUrlProblem } from "../core/safeUrl";
 import { Router } from "express";
@@ -135,10 +136,19 @@ ownerRouter.post("/orgs/:id/status", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-ownerRouter.get("/settings", wrap(async (_req, res) => res.json(listOf(await prisma.platformSetting.findMany({ orderBy: { key: "asc" } })))));
+ownerRouter.get("/settings", wrap(async (_req, res) => {
+  const rows = await prisma.platformSetting.findMany({ orderBy: { key: "asc" } });
+  // التعريفات (النوع والحدود والافتراضي والوصف) عشان اللوحة تعرض وتتحقق من غير تخمين
+  const defs = Object.entries(SETTINGS).map(([key, d]) => ({ key, type: d.type, default: d.default, ar: d.ar, en: d.en, shared: !!(d as any).shared, ...("min" in d ? { min: d.min, max: d.max } : {}) }));
+  res.json({ ...listOf(rows), defs });
+}));
 ownerRouter.put("/settings/:key", wrap(async (req, res) => {
   const { value } = z.object({ value: z.any() }).parse(req.body);
-  const s = await prisma.platformSetting.upsert({ where: { key: req.params.key }, update: { value }, create: { key: req.params.key, value } });
+  // المفتاح لازم يكون معرّف في السجل والقيمة بنوعه (نفس قاعدة SMS)
+  if (!isSettingKey(req.params.key)) throw new HttpError(400, "unknown_setting", "إعداد غير معروف", "Unknown setting");
+  const parsed = parseSetting(req.params.key, value);
+  if (!parsed.ok) throw new HttpError(400, "invalid_setting", parsed.error, "Invalid setting value");
+  const s = await prisma.platformSetting.upsert({ where: { key: req.params.key }, update: { value: parsed.value as any }, create: { key: req.params.key, value: parsed.value as any } });
   await audit(req, { action: "setting.updated", targetType: "PlatformSetting", targetId: req.params.key });
   // اختيار المزوّدين وإعداداتهم بيسري فورًا من غير إعادة تشغيل (الأسرار في البيئة بتحتاج إعادة تشغيل)
   if (req.params.key.startsWith("notifications.provider")) await configureProviders();

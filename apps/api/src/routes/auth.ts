@@ -3,7 +3,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { t } from "@lms/shared";
 import { audit } from "../core/audit";
-import { isProd, LOCK_MINUTES, MAX_FAILED_LOGINS, REFRESH_COOKIE, REFRESH_TTL_DAYS } from "../core/config";
+import { isProd, REFRESH_COOKIE } from "../core/config";
+import { cfg } from "../core/settingsRegistry";
 import { prisma } from "../core/db";
 import { authUser, HttpError, requireCsrfHeader } from "../core/middleware";
 import { nudge, notify } from "../services/notifications/engine";
@@ -16,12 +17,14 @@ const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: a
 // المتصفح: الـrefresh في كوكي httpOnly بس (JS مش بيشوفه). تطبيقات الموبايل بتبعت x-client: native وبتاخده في الرد.
 export async function issueTokens(req: any, res: any, userId: string) {
   const refresh = randomToken();
+  // مدد الجلسة من إعدادات المنصة (لوحة المالك)
+  const [refreshDays, accessMin] = await Promise.all([cfg("auth.refreshTokenDays"), cfg("auth.accessTokenMinutes")]);
   await prisma.refreshToken.create({
-    data: { userId, tokenHash: sha256(refresh), expiresAt: new Date(Date.now() + REFRESH_TTL_DAYS * 864e5) },
+    data: { userId, tokenHash: sha256(refresh), expiresAt: new Date(Date.now() + refreshDays * 864e5) },
   });
-  res.cookie(REFRESH_COOKIE, refresh, { httpOnly: true, sameSite: "strict", secure: isProd(), path: "/api/auth", maxAge: REFRESH_TTL_DAYS * 864e5 });
+  res.cookie(REFRESH_COOKIE, refresh, { httpOnly: true, sameSite: "strict", secure: isProd(), path: "/api/auth", maxAge: refreshDays * 864e5 });
   const native = req.header("x-client") === "native";
-  return { accessToken: signAccess({ sub: userId, kind: "user" }), ...(native ? { refreshToken: refresh } : {}) };
+  return { accessToken: signAccess({ sub: userId, kind: "user" }, accessMin * 60), ...(native ? { refreshToken: refresh } : {}) };
 }
 
 // الدخول بالكود القصير (أو المعرّف القديم)
@@ -49,11 +52,12 @@ authRouter.post("/login", wrap(async (req, res) => {
   const ok = await verifyPassword(u.passwordHash, b.password);
   if (!ok) {
     const failed = u.failedLogins + 1;
+    const [maxFailed, lockMin] = await Promise.all([cfg("auth.maxFailedLogins"), cfg("auth.lockoutMinutes")]);
     // القفل في قاعدة البيانات مش الذاكرة عشان ما يتصفّرش مع النشر
     await prisma.user.update({
       where: { id: u.id },
-      data: failed >= MAX_FAILED_LOGINS
-        ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000) }
+      data: failed >= maxFailed
+        ? { failedLogins: 0, lockedUntil: new Date(Date.now() + lockMin * 60000) }
         : { failedLogins: failed },
     });
     await audit(req, { action: "auth.login_failed", orgId: u.orgId, actorId: u.id });

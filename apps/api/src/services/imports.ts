@@ -1,3 +1,4 @@
+import { cfg } from "../core/settingsRegistry";
 import crypto from "node:crypto";
 import { t, type Locale } from "@lms/shared";
 import { prisma } from "../core/db";
@@ -129,7 +130,8 @@ export async function planImport(kind: ImportKind, table: Table, ctx: Ctx): Prom
   const { rows, errors } = mapRows(kind, table, ctx);
   if (errors.length) return { errors, summary: { rows: rows.length }, apply: async () => ({ credentials: [], created: {} }) };
   if (rows.length === 0) return { errors: [{ row: 1, field: "", message: t("الملف فارغ", "File is empty", ctx.locale) }], summary: { rows: 0 }, apply: async () => ({ credentials: [], created: {} }) };
-  if (rows.length > 5000) return { errors: [{ row: 1, field: "", message: t("أكثر من 5000 صف، قسّم الملف", "More than 5000 rows, split the file", ctx.locale) }], summary: { rows: rows.length }, apply: async () => ({ credentials: [], created: {} }) };
+  const maxRows = await cfg("import.maxRows");
+  if (rows.length > maxRows) return { errors: [{ row: 1, field: "", message: t(`أكثر من ${maxRows} صف، قسّم الملف`, `More than ${maxRows} rows, split the file`, ctx.locale) }], summary: { rows: rows.length }, apply: async () => ({ credentials: [], created: {} }) };
   const fn = { teachers: planTeachers, students: planStudents, sections: planSections, enrollments: planEnrollments }[kind];
   return fn(rows, ctx);
 }

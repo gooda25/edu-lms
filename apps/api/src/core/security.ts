@@ -10,8 +10,8 @@ export const sha256 = (s: string) => crypto.createHash("sha256").update(s).diges
 export const randomToken = () => crypto.randomBytes(32).toString("base64url");
 
 export type AuthClaims = { sub: string; kind: "user" | "owner" | "owner_setup" };
-export const signAccess = (c: AuthClaims) =>
-  jwt.sign(c, jwtSecret(), { expiresIn: ACCESS_TTL_SEC, algorithm: "HS256" });
+export const signAccess = (c: AuthClaims, ttlSec: number = ACCESS_TTL_SEC) =>
+  jwt.sign(c, jwtSecret(), { expiresIn: ttlSec, algorithm: "HS256" });
 export const verifyAccess = (t: string): AuthClaims =>
   jwt.verify(t, jwtSecret(), { algorithms: ["HS256"] }) as AuthClaims;
 

@@ -3,7 +3,7 @@ import { prisma } from "../../core/db";
 import { decryptField } from "../../core/crypto";
 import { assertSafeWebhookUrl } from "../../core/safeUrl";
 import { signRequest } from "../../core/security";
-import { getSetting } from "../../core/settings";
+import { cfg, minutesList } from "../../core/settingsRegistry";
 
 // الأحداث الصادرة (LMS إلى SMS): بتتحط في طابور وتتبعت بتوقيع، وبتتعاد لو المستقبِل مش متاح.
 // المفتاح والتوقيع والإعادة حسب قسم 7ح في docs/shared/NAMING.md.
@@ -48,7 +48,7 @@ async function sendOne(id: string, now: Date, retry: number[], fx: Fetch): Promi
   const ts = Math.floor(now.getTime() / 1000);
   const key = decryptField(link.signingKeyEnc);
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), 10000);
+  const timer = setTimeout(() => ac.abort(), (await cfg("integration.timeoutSeconds")) * 1000);
   try {
     const res = await fx(link.webhookUrl, { method: "POST", signal: ac.signal, redirect: "manual", headers: {
       "content-type": "application/json", "x-edu-link": link.externalLinkId, "x-edu-timestamp": String(ts), "idempotency-key": row.eventId,
@@ -62,8 +62,8 @@ async function sendOne(id: string, now: Date, retry: number[], fx: Fetch): Promi
 }
 
 export async function processOutbox(opts: { now?: Date; limit?: number; fetchImpl?: Fetch } = {}) {
-  const now = opts.now ?? new Date(), limit = opts.limit ?? 50, fx = opts.fetchImpl ?? globalThis.fetch;
-  const retry = await getSetting<number[]>("integration.retryMinutes", DEFAULT_RETRY);
+  const now = opts.now ?? new Date(), limit = opts.limit ?? (await cfg("integration.batchSize")), fx = opts.fetchImpl ?? globalThis.fetch;
+  const retry = minutesList(await cfg("integration.retryMinutes"), DEFAULT_RETRY);
   await prisma.$executeRaw`UPDATE integration_outbox SET status = 'pending', "nextAttemptAt" = ${now} WHERE status = 'sending' AND "claimedAt" < ${new Date(now.getTime() - STUCK_MIN * 60000)}`;
   // أخد الشغل بقفل SKIP LOCKED: أكتر من نسخة سيرفر مبتبعتش نفس الحدث مرتين
   const claimed = await prisma.$queryRaw<{ id: string }[]>`UPDATE integration_outbox SET status = 'sending', "claimedAt" = ${now}, attempts = attempts + 1 WHERE id IN (SELECT id FROM integration_outbox WHERE status = 'pending' AND "nextAttemptAt" <= ${now} ORDER BY "nextAttemptAt" LIMIT ${limit} FOR UPDATE SKIP LOCKED) RETURNING id`;

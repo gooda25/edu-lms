@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "../../core/db";
-import { getSetting } from "../../core/settings";
-import { DEFAULT_CHANNELS as CORE_DEFAULT_CHANNELS, DEFAULT_RETRY_MINUTES, STUCK_SENDING_MINUTES, aggregateStatus, retryDelayMinutes, type AggregateStatus, type DeliveryStatus } from "@lms/core";
+import { cfg, minutesList } from "../../core/settingsRegistry";
+import { DEFAULT_CHANNELS as CORE_DEFAULT_CHANNELS, DEFAULT_RETRY_MINUTES, STUCK_SENDING_MINUTES, aggregateStatus, parseChannels, retryDelayMinutes, type AggregateStatus, type DeliveryStatus } from "@lms/core";
 import { EXTERNAL_CHANNELS, getProvider, type Channel } from "./providers";
 import type { Category } from "./templates";
 
@@ -39,7 +39,7 @@ async function loadContexts(orgId: string, userIds: string[]): Promise<Map<strin
     prisma.notificationPreference.findMany({ where: { recipientType: "user", recipientId: { in: userIds } } }),
     prisma.pushDevice.findMany({ where: { userId: { in: userIds } }, select: { userId: true, token: true } }),
     prisma.consent.findMany({ where: { orgId, guardianId: { in: userIds }, kind: "communications", withdrawnAt: null }, select: { guardianId: true } }),
-    getSetting<Channel[]>("notifications.defaultChannels", DEFAULT_CHANNELS),
+    cfg("notifications.defaultChannels").then((v) => parseChannels(v) as Channel[]),
   ]);
   const pref = new Map(prefs.map((p) => [p.recipientId, p]));
   const dev = new Map<string, string[]>();
@@ -146,7 +146,7 @@ async function fallbackFrom(deliveryId: string, now: Date) {
 export async function processDue(opts: { now?: Date; limit?: number } = {}) {
   const now = opts.now ?? new Date();
   const limit = opts.limit ?? 100;
-  const retry = await getSetting<number[]>("notifications.retryMinutes", DEFAULT_RETRY_MIN);
+  const retry = minutesList(await cfg("notifications.retryMinutes"), DEFAULT_RETRY_MIN);
   // شغل علق (السيرفر وقع وهو بيبعت): يرجع للطابور
   const stuck = await prisma.$queryRaw<{ id: string }[]>`UPDATE notification_deliveries SET status = 'queued', "nextAttemptAt" = ${now} WHERE status = 'sending' AND "claimedAt" < ${new Date(now.getTime() - STUCK_MIN * 60000)} RETURNING id`;
   for (const s of stuck) await event(s.id, "recovered", { reason: "stuck_in_sending" }, now);

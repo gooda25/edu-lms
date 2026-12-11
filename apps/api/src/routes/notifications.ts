@@ -1,3 +1,5 @@
+import { parseChannels } from "@lms/core";
+import { cfg } from "../core/settingsRegistry";
 import { Router } from "express";
 import { z } from "zod";
 import { audit } from "../core/audit";
@@ -52,7 +54,7 @@ myNotificationsRouter.post("/notifications/:id/read", wrap(async (req, res) => {
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 myNotificationsRouter.get("/notification-preferences", wrap(async (req, res) => {
   const p = await prisma.notificationPreference.findUnique({ where: { recipientType_recipientId: { recipientType: "user", recipientId: req.user.id } } });
-  const defaults = await getSetting<string[]>("notifications.defaultChannels", ["push", "email"]);
+  const defaults = parseChannels(await cfg("notifications.defaultChannels"));
   res.json({ channels: p?.channels ?? [], defaultChannels: defaults, quietStart: p?.quietStart ?? null, quietEnd: p?.quietEnd ?? null, mutedCategories: p?.mutedCategories ?? [] });
 }));
 myNotificationsRouter.put("/notification-preferences", wrap(async (req, res) => {
