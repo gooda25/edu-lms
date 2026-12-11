@@ -16,9 +16,11 @@ export default function Mastery({ c }: { c: Ctx }) {
   const { t } = usePrefs();
   const [rep, setRep] = useState<Report | null>(null);
   const [f, setF] = useState({ code: "", title: "" });
+  const [recs, setRecs] = useState<{ objective: Obj; percent: number | null; lessons: { id: string; title: string }[] }[]>([]);
   const editor = c.role === "editor";
   const load = useCallback(async () => { try { setRep(await api(`/courses/${c.sectionId}/mastery`, { locale: c.locale })); } catch (x: any) { c.setErr(x.message); } }, [c]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (c.role === "student") api(`/courses/${c.sectionId}/recommendations`, { locale: c.locale }).then((r) => setRecs(r.items)).catch(() => setRecs([])); }, [c.role, c.sectionId, c.locale]);
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); c.setErr(null);
@@ -50,6 +52,11 @@ export default function Mastery({ c }: { c: Ctx }) {
             </tbody>
           </table></div>
         </div>)}
+      {c.role === "student" && recs.length > 0 && (
+        <section className="card" aria-labelledby="rec-h">
+          <h3 id="rec-h">{t("توصيات المذاكرة", "Study recommendations")}</h3>
+          <ul>{recs.map((r) => <li key={r.objective.id}><b>{r.objective.code} {r.objective.title}</b>{r.percent !== null && ` (${r.percent}%)`}{r.lessons.length ? `: ${t("راجع", "review")} ${r.lessons.map((l) => l.title).join("، ")}` : ""}</li>)}</ul>
+        </section>)}
     </>
   );
 }

@@ -88,3 +88,16 @@ objectivesRouter.get("/:sectionId/mastery", wrap(async (req, res) => {
   }) : undefined;
   res.json({ objectives: m.objectives.map((o) => ({ id: o.id, code: o.code, title: o.title })), thresholds: m.thresholds, rows, summary });
 }));
+
+// توصيات المذاكرة (مسار متكيّف مبسّط): للأهداف اللي الطالب لسه مش متقنها، الدروس المنشورة المربوطة بيها وماكملهاش.
+// بتتحسب من الإتقان الفعلي، ومفيش نموذج تعلّم آلي. الأضعف الأول.
+objectivesRouter.get("/:sectionId/recommendations", wrap(async (req, res) => {
+  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["student", "guardian"], req);
+  const studentId = ctx.role === "student" ? req.user.id : (req.query.studentId as string);
+  if (!studentId || (ctx.role === "guardian" && !ctx.childIds.includes(studentId))) throw nf();
+  const m = await sectionMastery(ctx.section, [studentId]);
+  const weak = m.objectives.map((o) => ({ o, c: m.cellOf(studentId, o.id) })).filter((x) => x.c.level === "beginning" || x.c.level === "developing")
+    .sort((a, b) => (a.c.percent ?? 0) - (b.c.percent ?? 0));
+  const lessons = weak.length ? await prisma.lesson.findMany({ where: { sectionId: ctx.section.id, objectiveId: { in: weak.map((w) => w.o.id) }, publishedAt: { lte: new Date() } }, select: { id: true, title: true, objectiveId: true, progress: { where: { studentId }, select: { lessonId: true } } } }) : [];
+  res.json({ items: weak.map((w) => ({ objective: { id: w.o.id, code: w.o.code, title: w.o.title }, percent: w.c.percent, level: w.c.level, lessons: lessons.filter((l) => l.objectiveId === w.o.id && !l.progress.length).map((l) => ({ id: l.id, title: l.title })) })) });
+}));

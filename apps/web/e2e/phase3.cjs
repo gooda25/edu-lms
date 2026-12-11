@@ -288,6 +288,22 @@ const axeCheck = async (page, name) => {
   await sp.waitForSelector("th:has-text('M.1')"); await sp.waitForSelector("td:has-text('لا بيانات'), td:has-text('بداية'), td:has-text('متقن'), td:has-text('في تقدّم')");
   await axeCheck(sp, "student-mastery");
   console.log("OK student sees own mastery report");
+
+  // مجموعات وحصص مباشرة (L11 وL8): المعلم يكوّن مجموعة ويجدول حصة، والطالب يدخل منها
+  await tp.click("button:has-text('التكليفات')");
+  await tp.fill("#gn", "الفريق الأول"); await tp.locator("fieldset:has(legend:has-text('الأعضاء')) label").first().locator("input").check();
+  await tp.click("button:has-text('إنشاء مجموعة')"); await tp.waitForSelector("text=أُنشئت المجموعة"); await axeCheck(tp, "course-groups");
+  await tp.click("button:has-text('الحصص المباشرة')");
+  const pad = (n) => String(n).padStart(2, "0"), dt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const now0 = new Date(Date.now() - 5 * 60000), end0 = new Date(Date.now() + 50 * 60000);
+  await tp.fill("#lt", "حصة المراجعة"); await tp.fill("#lu", "https://meet.example.com/review"); await tp.fill("#ls", dt(now0)); await tp.fill("#le", dt(end0));
+  await tp.click("form.card button:has-text('جدولة')"); await tp.waitForSelector("text=جُدولت الحصة"); await axeCheck(tp, "course-live");
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.click("button:has-text('الحصص المباشرة')");
+  await sp.waitForSelector(".card:has(h3:has-text('حصة المراجعة')) button:has-text('دخول الحصة')");
+  await axeCheck(sp, "student-live");
+  tp.once("dialog", (d) => d.accept());
+  await tp.locator(".card:has(h3:has-text('حصة المراجعة')) button:has-text('إنهاء وتثبيت الحضور')").click(); await tp.waitForSelector("text=تم تثبيت الحضور");
+  console.log("OK groups panel and live session: scheduled, student sees join, attendance locked");
   idp.close();
 
   // نتيجة فحص إمكانية الوصول

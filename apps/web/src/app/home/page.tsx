@@ -4,6 +4,7 @@ import { HelpTip, Msg, TopBar } from "@/components";
 import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import SummaryView from "@/course/SummaryView";
+import Rewards from "@/course/Rewards";
 import { useUserSession } from "@/lib/useUserSession";
 
 type Kid = { id: string; name: string; relation: string; consentRequired: boolean; communicationsConsent: boolean; unit: string | null };
@@ -53,9 +54,9 @@ export default function Home() {
             {kids.filter((k) => !k.consentRequired).map((k) => (
               <button key={k.id} aria-current={sel === k.id ? "true" : undefined} onClick={() => setSel(k.id)}>{k.name}{badges[k.id] ? ` (${badges[k.id]})` : ""}</button>))}
           </nav>
-          {sel && <SummaryView path={`/me/children/${sel}/summary`} locale={locale} onError={setErr} />}
+          {sel && <><Rewards path={`/me/children/${sel}/rewards`} locale={locale} /><SummaryView path={`/me/children/${sel}/summary`} locale={locale} onError={setErr} /></>}
         </>)}
-        {me.kind === "student" && <SummaryView path="/me/summary" locale={locale} onError={setErr} />}
+        {me.kind === "student" && <><Rewards path="/me/rewards" locale={locale} /><SummaryView path="/me/summary" locale={locale} onError={setErr} /></>}
         {me.kind === "guardian" && kids.map((k) => (
           <div className="card" key={k.id}>
             <h3>{k.name}</h3>

@@ -129,3 +129,31 @@ describe("اختبارات آمنة (L6)", () => {
     expect((await request(app).patch(`/api/courses/quizzes/${qz.id}`).set(auth(t1)).send({ lockdown: true })).body.error.code).toBe("quiz_has_attempts");
   });
 });
+
+describe("توصيات المذاكرة (L2)", () => {
+  it("الأهداف الضعيفة بدروسها اللي ماتكملتش، والمتقنة مش بتظهر، والمعلم مايدخلش", async () => {
+    const w = await courseWorld();
+    const t1 = await w.login("t1@x.test"), mona = await w.login(await w.emailOf("1")), dad = await w.login("dad@x.test");
+    const o1 = await objective(t1, w.A, "M4.1", "الكسور"), o2 = await objective(t1, w.A, "M4.2", "الهندسة");
+    const m = await request(app).post(`/api/courses/${w.A}/modules`).set(auth(t1)).send({ title: "وحدة", publish: true });
+    const l1 = await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title: "درس الكسور", kind: "text", body: "ن", objectiveId: o1, publish: true });
+    await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title: "درس الهندسة", kind: "text", body: "ن", objectiveId: o2, publish: true });
+    expect((await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title: "درس غلط", kind: "text", body: "ن", objectiveId: "nope" })).status).toBe(404);
+    // منى تفشل في هدف الكسور (0 من 2) وتتقن الهندسة (2 من 2)
+    const qz = await quizWith(t1, w.A, 2, {}, o1);
+    const q2 = await quizWith(t1, w.A, 2, {}, o2);
+    for (const [q, ans] of [[qz, "false"], [q2, "true"]] as const) {
+      const st = await request(app).post(`/api/courses/quizzes/${q.id}/start`).set(auth(mona));
+      await request(app).post(`/api/courses/attempts/${st.body.attemptId}/submit`).set(auth(mona)).send({ answers: Object.fromEntries(st.body.questions.map((x: any) => [x.id, ans])) });
+    }
+    const r = await request(app).get(`/api/courses/${w.A}/recommendations`).set(auth(mona));
+    expect(r.body.items).toHaveLength(1);
+    expect([r.body.items[0].objective.code, r.body.items[0].level, r.body.items[0].lessons.map((l: any) => l.title)]).toEqual(["M4.1", "beginning", ["درس الكسور"]]);
+    // بعد إكمال الدرس مابقاش موصى بيه
+    await request(app).post(`/api/courses/lessons/${l1.body.id}/complete`).set(auth(mona)).send({ done: true });
+    expect((await request(app).get(`/api/courses/${w.A}/recommendations`).set(auth(mona))).body.items[0].lessons).toHaveLength(0);
+    // المعلم مش طالب ولا ولي أمر
+    expect((await request(app).get(`/api/courses/${w.A}/recommendations`).set(auth(t1))).status).toBe(403);
+    void dad;
+  });
+});

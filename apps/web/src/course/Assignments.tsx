@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { uploadChunked } from "@/lib/upload";
 import { RubricEditor, RubricGrader, RubricResult } from "./Rubric";
+import Groups from "./Groups";
 import { type Ctx, fmt, isStaff, openFile } from "./shared";
 
 type A = { id: string; title: string; instructions: string | null; dueAt: string | null; maxPoints: string; submissionType: string; allowLate: boolean; allowResubmit: boolean; published: boolean; submissionCount?: number; mySubmission?: { attempt: number; submittedAt: string; late: boolean; graded: boolean; score: string | null } | null };
@@ -13,7 +14,8 @@ type Sub = { id: string; student: { id: string; name: string }; attempt: number;
 export default function Assignments({ c }: { c: Ctx }) {
   const { t } = usePrefs();
   const [list, setList] = useState<A[]>([]);
-  const [f, setF] = useState({ title: "", instructions: "", maxPoints: "20", dueAt: "", latePenaltyPercent: "0", submissionType: "both", objectiveId: "" });
+  const [f, setF] = useState({ title: "", instructions: "", maxPoints: "20", dueAt: "", latePenaltyPercent: "0", submissionType: "both", objectiveId: "", groupMode: false });
+  const [sim, setSim] = useState<{ threshold: number; items: { submissionId: string; student: { name: string }; percent: number; flagged: boolean; checked: boolean; similarTo: { name: string } | null }[] } | null>(null);
   const [objs, setObjs] = useState<{ id: string; code: string; title: string }[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [subs, setSubs] = useState<{ submissions: Sub[]; missing: { id: string; name: string }[] } | null>(null);
@@ -29,7 +31,7 @@ export default function Assignments({ c }: { c: Ctx }) {
   const run = async (fn: () => Promise<void>) => { c.setErr(null); c.setOk(null); try { await fn(); await load(); } catch (x: any) { c.setErr(x.message); } };
 
   async function show(a: A) {
-    setOpen(a.id); setSubs(null); setMine(null);
+    setOpen(a.id); setSubs(null); setMine(null); setSim(null);
     try {
       if (isStaff(c.role)) setSubs(await api(`/courses/assignments/${a.id}/submissions`, { locale: c.locale }));
       else if (c.role === "student") setMine(await api(`/courses/assignments/${a.id}/mine`, { locale: c.locale }));
@@ -46,9 +48,10 @@ export default function Assignments({ c }: { c: Ctx }) {
 
   return (
     <>
+      <Groups c={c} />
       {editor && (
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-          await api(`/courses/${c.sectionId}/assignments`, { body: { title: f.title, instructions: f.instructions || undefined, maxPoints: Number(f.maxPoints), dueAt: f.dueAt ? new Date(f.dueAt).toISOString() : null, latePenaltyPercent: Number(f.latePenaltyPercent), submissionType: f.submissionType, objectiveId: f.objectiveId || null, publish: true }, locale: c.locale });
+          await api(`/courses/${c.sectionId}/assignments`, { body: { title: f.title, instructions: f.instructions || undefined, maxPoints: Number(f.maxPoints), dueAt: f.dueAt ? new Date(f.dueAt).toISOString() : null, latePenaltyPercent: Number(f.latePenaltyPercent), submissionType: f.submissionType, objectiveId: f.objectiveId || null, groupMode: f.groupMode, publish: true }, locale: c.locale });
           setF({ ...f, title: "", instructions: "" });
         }); }}>
           <h3>{t("تكليف جديد", "New assignment")} <HelpTip>{t("يصل إشعار للطلاب وأولياء أمورهم عند النشر. نسبة خصم التأخير تُطبَّق على الدرجة عند التصحيح.", "Students and guardians are notified on publish. The late penalty applies to the grade when marking.")}</HelpTip></h3>
@@ -60,6 +63,7 @@ export default function Assignments({ c }: { c: Ctx }) {
             <div><label htmlFor="as">{t("نوع التسليم", "Submission type")}</label><select id="as" value={f.submissionType} onChange={(e) => setF({ ...f, submissionType: e.target.value })}><option value="both">{t("نص وملفات", "Text and files")}</option><option value="text">{t("نص فقط", "Text only")}</option><option value="file">{t("ملفات فقط", "Files only")}</option></select></div>
             {objs.length > 0 && <div><label htmlFor="ao">{t("هدف التعلّم", "Learning objective")}</label><select id="ao" value={f.objectiveId} onChange={(e) => setF({ ...f, objectiveId: e.target.value })}><option value="">{t("بدون", "None")}</option>{objs.map((o) => <option key={o.id} value={o.id}>{o.code} {o.title}</option>)}</select></div>}
           </div>
+          <p><label><input type="checkbox" style={{ width: "auto" }} checked={f.groupMode} onChange={(e) => setF({ ...f, groupMode: e.target.checked })} /> {t("تكليف جماعي", "Group assignment")}</label></p>
           <label htmlFor="ai">{t("التعليمات", "Instructions")}</label><textarea id="ai" rows={3} value={f.instructions} onChange={(e) => setF({ ...f, instructions: e.target.value })} />
           <p><button className="primary">{t("نشر التكليف", "Publish assignment")}</button></p>
         </form>
@@ -88,6 +92,10 @@ export default function Assignments({ c }: { c: Ctx }) {
               </form>)}
           </>)}
 
+          {open === a.id && isStaff(c.role) && subs && (<p><button onClick={() => api(`/courses/assignments/${a.id}/similarity`, { locale: c.locale }).then(setSim).catch((x) => c.setErr(x.message))}>{t("فحص التشابه بين التسليمات", "Check similarity between submissions")}</button> <HelpTip>{t("إشارة للمراجعة فقط وليست حكمًا. تُقارن النصوص المكتوبة داخل هذا التكليف. الإجابات القصيرة أو المتوقعة تتشابه طبيعيًا.", "A review signal, not a verdict. Compares typed text within this assignment. Short or predictable answers naturally look alike.")}</HelpTip></p>)}
+          {open === a.id && sim && isStaff(c.role) && (
+            <ul>{sim.items.filter((i) => i.flagged).map((i) => <li key={i.submissionId}>{i.student.name}: {i.percent}%{i.similarTo ? ` ${t("مع", "with")} ${i.similarTo.name}` : ""}</li>)}
+              {sim.items.every((i) => !i.flagged) && <li>{t(`لا توجد تسليمات تتجاوز ${sim.threshold}%`, `No submissions above ${sim.threshold}%`)}</li>}</ul>)}
           {open === a.id && isStaff(c.role) && subs && (
             <div className="table-wrap"><table><thead><tr><th>{t("الطالب", "Student")}</th><th>{t("التسليم", "Submission")}</th><th>{t("الدرجة", "Grade")}</th><th /></tr></thead><tbody>
               {subs.submissions.map((s) => {

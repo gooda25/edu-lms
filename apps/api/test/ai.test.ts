@@ -1,0 +1,69 @@
+import request from "supertest";
+import { afterEach, describe, expect, it } from "vitest";
+import { prisma } from "../src/core/db";
+import { anthropicProvider, setAiProvider } from "../src/services/ai/provider";
+import { app, auth } from "./helpers";
+import { courseWorld } from "./course-helpers";
+
+const calls: { system: string; user: string }[] = [];
+const fake = (out: string) => ({ async complete(p: any) { calls.push({ system: p.system, user: p.user }); return out; } });
+afterEach(() => { setAiProvider(anthropicProvider); calls.length = 0; });
+
+async function world() {
+  const w = await courseWorld();
+  const t1 = await w.login("t1@x.test"), mona = await w.login(await w.emailOf("1"));
+  const m = await request(app).post(`/api/courses/${w.A}/modules`).set(auth(t1)).send({ title: "وحدة", publish: true });
+  await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title: "الكسور", kind: "text", body: "الكسر هو جزء من كل. البسط فوق والمقام تحت.", publish: true });
+  return { w, t1, mona };
+}
+const enable = async (orgId: string) => {
+  await prisma.platformSetting.upsert({ where: { key: "ai.enabled" }, create: { key: "ai.enabled", value: true }, update: { value: true } });
+  await prisma.organization.update({ where: { id: orgId }, data: { aiAssistant: true } });
+};
+
+describe("المساعد الذكي (L3/L4)", () => {
+  it("مقفول افتراضيًا على المنصة وعلى المؤسسة", async () => {
+    const { w, t1 } = await world();
+    expect((await request(app).post(`/api/courses/${w.A}/ai/quiz-draft`).set(auth(t1)).send({})).body.error.code).toBe("ai_disabled");
+    await prisma.platformSetting.upsert({ where: { key: "ai.enabled" }, create: { key: "ai.enabled", value: true }, update: { value: true } });
+    expect((await request(app).post(`/api/courses/${w.A}/ai/quiz-draft`).set(auth(t1)).send({})).body.error.code).toBe("ai_disabled"); // المؤسسة لسه ما وافقتش
+    await prisma.platformSetting.deleteMany({ where: { key: "ai.enabled" } });
+  });
+
+  it("مسودة أسئلة من نص الدروس بس: بتتحقق من الشكل، والطالب مايقدرش، ومفيش بيانات شخصية في الطلب", async () => {
+    const { w, t1, mona } = await world(); await enable(w.o.orgId);
+    setAiProvider(fake(JSON.stringify([{ text: "ما هو البسط؟", options: ["فوق", "تحت", "يمين"], correctIndex: 0 }, { text: "غلط", options: ["أ", "ب"], correctIndex: 9 }])));
+    const r = await request(app).post(`/api/courses/${w.A}/ai/quiz-draft`).set(auth(t1)).send({ count: 5 });
+    expect(r.status).toBe(200);
+    expect(r.body.drafts).toHaveLength(1); // السؤال اللي إجابته خارج الخيارات اتشال
+    expect(calls[0]!.user).toContain("الكسر هو جزء من كل");
+    expect(calls[0]!.user).not.toContain("@x.test");
+    expect((await request(app).post(`/api/courses/${w.A}/ai/quiz-draft`).set(auth(mona)).send({})).status).toBe(403);
+    setAiProvider(fake("كلام مش JSON"));
+    expect((await request(app).post(`/api/courses/${w.A}/ai/quiz-draft`).set(auth(t1)).send({})).body.error.code).toBe("ai_bad_output");
+    await prisma.platformSetting.deleteMany({ where: { key: "ai.enabled" } });
+  });
+
+  it("سؤال الطالب: من نص شعبته، سقف يومي بيتحجز ويتسترد عند الفشل، وممنوع أثناء اختبار شغال", async () => {
+    const { w, t1, mona } = await world(); await enable(w.o.orgId);
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudentLimit" }, create: { key: "ai.dailyStudentLimit", value: 2 }, update: { value: 2 } });
+    setAiProvider(fake("البسط هو الرقم العلوي."));
+    const ask = () => request(app).post(`/api/courses/${w.A}/ai/ask`).set(auth(mona)).send({ question: "ما هو البسط؟" });
+    expect((await ask()).body.answer).toContain("البسط");
+    expect(calls[0]!.system).toContain("لا تحل الواجبات");
+    // فشل المزوّد مايستهلكش من الحد
+    setAiProvider({ async complete() { throw new Error("boom"); } });
+    expect((await ask()).body.error.code).toBe("ai_unavailable");
+    setAiProvider(fake("تمام"));
+    expect((await ask()).status).toBe(200); // ده التاني فعليًا
+    expect((await ask()).body.error.code).toBe("ai_limit_reached");
+    // أثناء اختبار شغال
+    await prisma.platformSetting.upsert({ where: { key: "ai.dailyStudentLimit" }, create: { key: "ai.dailyStudentLimit", value: 50 }, update: { value: 50 } });
+    const q = await request(app).post(`/api/courses/${w.A}/quizzes`).set(auth(t1)).send({ title: "اختبار" });
+    await request(app).post(`/api/courses/quizzes/${q.body.id}/questions`).set(auth(t1)).send({ kind: "true_false", text: "س", correctBool: true, points: 1 });
+    await request(app).patch(`/api/courses/quizzes/${q.body.id}`).set(auth(t1)).send({ publish: true });
+    await request(app).post(`/api/courses/quizzes/${q.body.id}/start`).set(auth(mona));
+    expect((await ask()).body.error.code).toBe("ai_blocked_during_quiz");
+    await prisma.platformSetting.deleteMany({ where: { key: { in: ["ai.enabled", "ai.dailyStudentLimit"] } } });
+  });
+});

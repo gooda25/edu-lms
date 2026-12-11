@@ -52,3 +52,6 @@
 - أحداث `course.completed` و`grade.posted` لنوع `quiz` مش بتتبعت.
 - الحضور بيتخزّن بس ومش معروض في واجهة لسه.
 - التجربة كلها على SMS مزيّف في الاختبارات. **ماجرّبناش ضد SMS الحقيقي منشور**.
+
+## حضور الحصص المباشرة (LMS إلى SMS): `live_session.attendance`
+لما المعلم يثبّت حضور حصة مباشرة، بنبعت حدث لكل طالب مربوط بـSMS: `data = { studentId (معرّف SMS)، classId، sessionId، title، date، startsAt، endsAt، status (present|absent)، joinedAt، externalRef }`. **إشارة مش كتابة**: SMS هو مصدر الحقيقة للحضور الرسمي. اللي دخل من رابط الحصة في LMS حاضر، وباقي المسجّلين غائب. الحدث بيتبعت مرة واحدة لكل حصة. (محتاج تأكيد SMS على الاسم والشكل.)

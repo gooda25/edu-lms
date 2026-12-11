@@ -14,9 +14,11 @@ export default function Content({ c }: { c: Ctx }) {
   const [mods, setMods] = useState<Mod[]>([]);
   const [progress, setProgress] = useState<{ total: number; completed: number } | null>(null);
   const [title, setTitle] = useState("");
-  const [nl, setNl] = useState({ moduleId: "", title: "", kind: "text", body: "", url: "" });
+  const [nl, setNl] = useState({ moduleId: "", title: "", kind: "text", body: "", url: "", objectiveId: "" });
+  const [objs, setObjs] = useState<{ id: string; code: string; title: string }[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [pct, setPct] = useState(0);
+  useEffect(() => { if (c.role === "editor") api(`/courses/${c.sectionId}/objectives`, { locale: c.locale }).then((r) => setObjs(r.items)).catch(() => undefined); }, [c.role, c.sectionId, c.locale]);
   const editor = c.role === "editor";
 
   const load = useCallback(async () => {
@@ -30,7 +32,7 @@ export default function Content({ c }: { c: Ctx }) {
     await run(async () => {
       let fileId: string | undefined;
       if ((nl.kind === "file" || nl.kind === "video") && file) fileId = await uploadChunked(file, c.sectionId, "lesson", setPct);
-      await api(`/courses/modules/${nl.moduleId}/lessons`, { body: { title: nl.title, kind: nl.kind, body: nl.kind === "text" ? nl.body : undefined, url: nl.kind === "link" ? nl.url : undefined, fileId, publish: true }, locale: c.locale });
+      await api(`/courses/modules/${nl.moduleId}/lessons`, { body: { title: nl.title, kind: nl.kind, body: nl.kind === "text" ? nl.body : undefined, url: nl.kind === "link" ? nl.url : undefined, fileId, objectiveId: nl.objectiveId || null, publish: true }, locale: c.locale });
       setNl({ ...nl, title: "", body: "", url: "" }); setFile(null); setPct(0);
     });
   }
@@ -51,6 +53,7 @@ export default function Content({ c }: { c: Ctx }) {
                 <div><label htmlFor="lm">{t("الوحدة", "Module")}</label><select id="lm" required value={nl.moduleId} onChange={(e) => setNl({ ...nl, moduleId: e.target.value })}><option value="">{t("اختر", "Choose")}</option>{mods.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></div>
                 <div><label htmlFor="lt">{t("العنوان", "Title")}</label><input id="lt" required value={nl.title} onChange={(e) => setNl({ ...nl, title: e.target.value })} /></div>
                 <div><label htmlFor="lk">{t("النوع", "Type")}</label><select id="lk" value={nl.kind} onChange={(e) => setNl({ ...nl, kind: e.target.value })}><option value="text">{t("نص", "Text")}</option><option value="link">{t("رابط", "Link")}</option><option value="file">{t("ملف", "File")}</option><option value="video">{t("فيديو", "Video")}</option></select></div>
+                {objs.length > 0 && <div><label htmlFor="lo">{t("هدف التعلّم", "Learning objective")}</label><select id="lo" value={nl.objectiveId} onChange={(e) => setNl({ ...nl, objectiveId: e.target.value })}><option value="">{t("بدون", "None")}</option>{objs.map((o) => <option key={o.id} value={o.id}>{o.code} {o.title}</option>)}</select></div>}
               </div>
               {nl.kind === "text" && <><label htmlFor="lb">{t("النص", "Text")}</label><textarea id="lb" rows={4} required value={nl.body} onChange={(e) => setNl({ ...nl, body: e.target.value })} /></>}
               {nl.kind === "link" && <><label htmlFor="lu">{t("الرابط", "URL")}</label><input id="lu" dir="ltr" type="url" required value={nl.url} onChange={(e) => setNl({ ...nl, url: e.target.value })} /></>}

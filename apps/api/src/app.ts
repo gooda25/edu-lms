@@ -18,6 +18,10 @@ import { ssoRouter } from "./routes/sso";
 import { privacyAdminRouter, privacyMeRouter } from "./routes/privacy";
 import { rubricsRouter } from "./routes/rubrics";
 import { objectivesRouter } from "./routes/objectives";
+import { rewardsRouter } from "./routes/rewards";
+import { groupsRouter } from "./routes/groups";
+import { liveRouter } from "./routes/live";
+import { aiRouter } from "./routes/ai";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -47,6 +51,9 @@ export function createApp() {
   app.use("/api/courses", finalGradesRouter);
   app.use("/api/courses", rubricsRouter);
   app.use("/api/courses", objectivesRouter);
+  app.use("/api/courses", groupsRouter);
+  app.use("/api/courses", liveRouter);
+  app.use("/api/courses", aiRouter);
   app.use("/api/courses", announcementsRouter);
   app.use("/api/courses", officeHoursRouter);
   app.use("/api/courses", threadsRouter);
@@ -64,6 +71,7 @@ export function createApp() {
   app.use("/api/admin/import", importRouter);
   app.use("/api/admin/notifications", adminNotificationsRouter);
   app.use("/api/me", myNotificationsRouter);
+  app.use("/api/me", rewardsRouter);
   app.use("/api/me", meRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/admin", invitesRouter);

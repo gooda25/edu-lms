@@ -37,3 +37,18 @@ export async function emitAssignmentGrades(orgId: string, section: { id: string;
   }
   return n;
 }
+
+// حضور حصة مباشرة (LMS إلى SMS): `live_session.attendance`. SMS هو مصدر الحقيقة للحضور الرسمي، فالحدث ده
+// اقتراح/إشارة بتوصله، وهو اللي يقرر يسجّله. الأنواع غير المعروفة بترجع 202 ignored من عنده فمفيش كسر.
+export async function emitLiveAttendance(orgId: string, section: { id: string; schoolId: string; unitId: string | null }, s: { id: string; title: string; startsAt: Date; endsAt: Date }, rows: { studentId: string; present: boolean; joinedAt: Date | null }[]) {
+  if (!rows.length || !(await hasLink(orgId))) return 0;
+  const [ids, unit] = await Promise.all([smsIds(orgId, rows.map((r) => r.studentId)), section.unitId ? prisma.unit.findUnique({ where: { id: section.unitId }, select: { externalId: true } }) : null]);
+  const classId = unit?.externalId?.startsWith("section:") ? unit.externalId.slice(8) : null;
+  let n = 0;
+  for (const r of rows) {
+    const ext = ids.get(r.studentId);
+    if (!ext) continue;
+    n += await emitEvent(orgId, "live_session.attendance", { studentId: ext, classId, sessionId: s.id, title: s.title, date: s.startsAt.toISOString().slice(0, 10), startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), status: r.present ? "present" : "absent", joinedAt: r.joinedAt?.toISOString() ?? null, externalRef: `${s.id}:${r.studentId}` }, { schoolId: section.schoolId });
+  }
+  return n;
+}

@@ -9,6 +9,9 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError } from "../core/middleware";
 import { dateOnly, listOf, paging } from "../core/paging";
+import { similarityReport } from "../services/similarity";
+import { cfg } from "../core/settingsRegistry";
+import { awardPoints } from "../services/rewards";
 import { assertObjective } from "../services/mastery";
 import { courseAccess, isStaff, need, visibleTo, type CourseCtx } from "../services/courseAccess";
 import { notify } from "../services/notifications/engine";
@@ -87,7 +90,7 @@ coursesRouter.delete("/modules/:id", wrap(async (req, res) => {
 
 const lessonBody = z.object({
   title: z.string().min(1).max(200), kind: z.enum(["text", "file", "video", "link"]),
-  body: z.string().max(50000).optional(), url: http.optional(), fileId: z.string().optional(), publish: z.boolean().default(false),
+  body: z.string().max(50000).optional(), url: http.optional(), fileId: z.string().optional(), publish: z.boolean().default(false), objectiveId: z.string().nullable().optional(),
 });
 async function checkLesson(req: any, ctx: CourseCtx, b: z.infer<typeof lessonBody>) {
   if (b.kind === "text" && !b.body?.trim()) throw bad("body_required", "نص الدرس مطلوب", "Lesson text is required");
@@ -103,8 +106,9 @@ coursesRouter.post("/modules/:id/lessons", wrap(async (req, res) => {
   const { m, ctx } = await moduleOf(req, req.params.id);
   const b = lessonBody.parse(req.body);
   await checkLesson(req, ctx, b);
+  await assertObjective(ctx.section, b.objectiveId);
   const pos = ((await prisma.lesson.aggregate({ where: { moduleId: m.id }, _max: { position: true } }))._max.position ?? -1) + 1;
-  const l = await prisma.lesson.create({ data: { orgId: m.orgId, sectionId: m.sectionId, moduleId: m.id, title: b.title, kind: b.kind, body: b.kind === "text" ? b.body : null, url: b.kind === "link" ? b.url : null, fileId: b.kind === "file" || b.kind === "video" ? b.fileId : null, position: pos, publishedAt: b.publish ? new Date() : null } });
+  const l = await prisma.lesson.create({ data: { orgId: m.orgId, sectionId: m.sectionId, moduleId: m.id, title: b.title, kind: b.kind, body: b.kind === "text" ? b.body : null, url: b.kind === "link" ? b.url : null, fileId: b.kind === "file" || b.kind === "video" ? b.fileId : null, objectiveId: b.objectiveId ?? null, position: pos, publishedAt: b.publish ? new Date() : null } });
   res.status(201).json({ id: l.id });
 }));
 async function lessonOf(req: any, id: string, roles: ("editor" | "student")[]) {
@@ -118,7 +122,8 @@ coursesRouter.patch("/lessons/:id", wrap(async (req, res) => {
   const b = lessonBody.partial().parse(req.body);
   const merged = lessonBody.parse({ title: l.title, kind: l.kind, body: l.body ?? undefined, url: l.url ?? undefined, fileId: l.fileId ?? undefined, publish: !!l.publishedAt, ...b });
   await checkLesson(req, ctx, merged);
-  await prisma.lesson.update({ where: { id: l.id }, data: { title: merged.title, kind: merged.kind, body: merged.kind === "text" ? merged.body : null, url: merged.kind === "link" ? merged.url : null, fileId: ["file", "video"].includes(merged.kind) ? merged.fileId : null, publishedAt: pub(b.publish, l.publishedAt) } });
+  await assertObjective(ctx.section, b.objectiveId);
+  await prisma.lesson.update({ where: { id: l.id }, data: { title: merged.title, kind: merged.kind, body: merged.kind === "text" ? merged.body : null, url: merged.kind === "link" ? merged.url : null, fileId: ["file", "video"].includes(merged.kind) ? merged.fileId : null, objectiveId: b.objectiveId, publishedAt: pub(b.publish, l.publishedAt) } });
   res.json({ ok: true });
 }));
 coursesRouter.delete("/lessons/:id", wrap(async (req, res) => {
@@ -131,7 +136,10 @@ coursesRouter.post("/lessons/:id/complete", wrap(async (req, res) => {
   const { l, ctx } = await lessonOf(req, req.params.id, ["student"]);
   if (!visibleTo(ctx, l.publishedAt)) throw nf();
   const done = z.object({ done: z.boolean() }).parse(req.body).done;
-  if (done) await prisma.lessonProgress.upsert({ where: { lessonId_studentId: { lessonId: l.id, studentId: req.user.id } }, update: {}, create: { lessonId: l.id, studentId: req.user.id } });
+  if (done) {
+    await prisma.lessonProgress.upsert({ where: { lessonId_studentId: { lessonId: l.id, studentId: req.user.id } }, update: {}, create: { lessonId: l.id, studentId: req.user.id } });
+    await awardPoints({ orgId: req.user.orgId, studentId: req.user.id, sectionId: ctx.section.id, kind: "lesson", refId: l.id });
+  }
   else await prisma.lessonProgress.deleteMany({ where: { lessonId: l.id, studentId: req.user.id } });
   res.json({ ok: true });
 }));
@@ -141,7 +149,7 @@ const asg = z.object({
   title: z.string().min(2).max(200), instructions: z.string().max(20000).optional(), dueAt: z.string().datetime().nullable().optional(),
   maxPoints: z.number().positive().max(10000), submissionType: z.enum(["text", "file", "both"]).default("both"),
   allowLate: z.boolean().default(true), latePenaltyPercent: z.number().int().min(0).max(100).default(0), allowResubmit: z.boolean().default(false), publish: z.boolean().default(false),
-  objectiveId: z.string().nullable().optional(),
+  objectiveId: z.string().nullable().optional(), groupMode: z.boolean().default(false),
 });
 
 async function notifyAssignment(orgId: string, sectionId: string, a: { title: string; dueAt: Date | null }) {
@@ -154,7 +162,7 @@ coursesRouter.post("/:sectionId/assignments", wrap(async (req, res) => {
   const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req);
   const b = asg.parse(req.body);
   await assertObjective(ctx.section, b.objectiveId);
-  const a = await prisma.assignment.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, dueAt: b.dueAt ? new Date(b.dueAt) : null, maxPoints: new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId ?? null, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
+  const a = await prisma.assignment.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, dueAt: b.dueAt ? new Date(b.dueAt) : null, maxPoints: new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId ?? null, groupMode: b.groupMode, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
   if (b.publish) await notifyAssignment(a.orgId, a.sectionId, a);
   await audit(req, { action: "assignment.created", schoolId: ctx.section.schoolId, targetType: "Assignment", targetId: a.id });
   res.status(201).json({ id: a.id });
@@ -191,7 +199,7 @@ coursesRouter.patch("/assignments/:id", wrap(async (req, res) => {
   const b = asg.partial().parse(req.body);
   await assertObjective(await prisma.section.findUniqueOrThrow({ where: { id: a.sectionId } }), b.objectiveId);
   const wasPublished = !!a.publishedAt;
-  await prisma.assignment.update({ where: { id: a.id }, data: { title: b.title, instructions: b.instructions, dueAt: b.dueAt === undefined ? undefined : b.dueAt ? new Date(b.dueAt) : null, maxPoints: b.maxPoints === undefined ? undefined : new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId, publishedAt: pub(b.publish, a.publishedAt) } });
+  await prisma.assignment.update({ where: { id: a.id }, data: { title: b.title, instructions: b.instructions, dueAt: b.dueAt === undefined ? undefined : b.dueAt ? new Date(b.dueAt) : null, maxPoints: b.maxPoints === undefined ? undefined : new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId, groupMode: b.groupMode, publishedAt: pub(b.publish, a.publishedAt) } });
   if (b.publish && !wasPublished) await notifyAssignment(a.orgId, a.sectionId, { title: b.title ?? a.title, dueAt: a.dueAt });
   void ctx;
   res.json({ ok: true });
@@ -214,14 +222,28 @@ coursesRouter.post("/assignments/:id/submit", wrap(async (req, res) => {
     const files = await prisma.fileObject.count({ where: { id: { in: b.fileIds }, createdBy: req.user.id, orgId: req.user.orgId, schoolId: ctx.section.schoolId, purpose: "submission" } });
     if (files !== new Set(b.fileIds).size) throw bad("file_not_found", "ملف غير موجود", "File not found");
   }
+  // التكليف الجماعي: التسليم بينسخ لكل أعضاء المجموعة، والتصحيح بعدها فردي لكل عضو
+  let writers = [req.user.id]; let groupId: string | null = null;
+  if (a.groupMode) {
+    const mem = await prisma.groupMember.findFirst({ where: { sectionId: ctx.section.id, studentId: req.user.id } });
+    if (!mem) throw bad("no_group", "لست في مجموعة لهذا التكليف", "You are not in a group", 409);
+    groupId = mem.groupId;
+    writers = (await prisma.groupMember.findMany({ where: { groupId } })).map((m) => m.studentId);
+  }
   // آخر محاولة + رقم المحاولة بيتحسبوا في transaction عشان تسليمين متزامنين ميعملوش نفس الرقم
   const out = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM assignments WHERE id = ${a.id} FOR UPDATE`;
-    const prev = await tx.submission.findFirst({ where: { assignmentId: a.id, studentId: req.user.id }, orderBy: { attempt: "desc" } });
-    if (prev && !a.allowResubmit) throw bad("already_submitted", "تم التسليم من قبل", "Already submitted", 409);
-    return tx.submission.create({ data: { orgId: a.orgId, assignmentId: a.id, studentId: req.user.id, attempt: (prev?.attempt ?? 0) + 1, text: hasText ? b.text : null, fileIds: [...new Set(b.fileIds)], submittedAt: now, late } });
+    let mine = null as Awaited<ReturnType<typeof tx.submission.create>> | null;
+    for (const sid of writers) {
+      const prev = await tx.submission.findFirst({ where: { assignmentId: a.id, studentId: sid }, orderBy: { attempt: "desc" } });
+      if (prev && !a.allowResubmit) throw bad("already_submitted", "تم التسليم من قبل", "Already submitted", 409);
+      const row = await tx.submission.create({ data: { orgId: a.orgId, assignmentId: a.id, studentId: sid, attempt: (prev?.attempt ?? 0) + 1, text: hasText ? b.text : null, fileIds: [...new Set(b.fileIds)], submittedAt: now, late, groupId, submittedBy: groupId ? req.user.id : null } });
+      if (sid === req.user.id) mine = row;
+    }
+    return mine!;
   });
   await audit(req, { action: "submission.created", schoolId: ctx.section.schoolId, targetType: "Submission", targetId: out.id });
+  await awardPoints({ orgId: req.user.orgId, studentId: req.user.id, sectionId: ctx.section.id, kind: "submission", refId: a.id, late });
   res.status(201).json({ id: out.id, attempt: out.attempt, late: out.late, submittedAt: out.submittedAt });
 }));
 
@@ -233,6 +255,29 @@ coursesRouter.get("/assignments/:id/mine", wrap(async (req, res) => {
 }));
 
 // ---------- التصحيح (المعلم/المعيد) ----------
+// إشارة التشابه بين تسليمات الطلاب (نصية فقط). المعلم يراجع بنفسه، والنتيجة مش حكم.
+// المعيد بيشوف طلاب سكشنه بس، وماينفعش يشوف اسم طالب من برّه نطاقه.
+coursesRouter.get("/assignments/:id/similarity", wrap(async (req, res) => {
+  const { a, ctx } = await assignmentOf(req, req.params.id, ["editor", "grader"]);
+  const subs = await prisma.submission.findMany({ where: { assignmentId: a.id }, orderBy: [{ studentId: "asc" }, { attempt: "desc" }] });
+  const latest = new Map<string, (typeof subs)[number]>(); for (const s of subs) if (!latest.has(s.studentId)) latest.set(s.studentId, s);
+  const rep = similarityReport([...latest.values()].map((s) => ({ id: s.id, studentId: s.studentId, text: s.text })));
+  let allowed: Set<string> | null = null;
+  if (ctx.role === "grader") {
+    const mine = new Set((await prisma.sectionStaff.findMany({ where: { userId: req.user.id }, select: { sectionId: true } })).map((m) => m.sectionId));
+    const en = await prisma.enrollment.findMany({ where: { status: "active", sectionId: { in: [...mine] }, section: { OR: [{ id: ctx.section.id }, { parentId: ctx.section.id }] } }, select: { studentId: true } });
+    allowed = new Set(en.map((e) => e.studentId));
+  }
+  const flag = await cfg("similarity.flagPercent");
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: rep.flatMap((r) => [r.studentId, r.otherStudentId ?? ""]) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const items = rep.filter((r) => !allowed || allowed.has(r.studentId)).map((r) => ({
+    submissionId: r.submissionId, student: { id: r.studentId, name: names.get(r.studentId) ?? "" }, checked: r.checked, percent: r.percent, flagged: r.percent >= flag,
+    // اسم الطالب المشابه بيظهر للمعلم المسؤول، وللمعيد بس لو من نطاقه
+    similarTo: r.otherStudentId && (!allowed || allowed.has(r.otherStudentId)) ? { id: r.otherStudentId, name: names.get(r.otherStudentId) ?? "" } : null,
+  }));
+  res.json({ threshold: flag, items });
+}));
+
 coursesRouter.get("/assignments/:id/submissions", wrap(async (req, res) => {
   const { a, ctx } = await assignmentOf(req, req.params.id, ["editor", "grader"]);
   const subs = await prisma.submission.findMany({ where: { assignmentId: a.id }, orderBy: [{ studentId: "asc" }, { attempt: "desc" }], include: { student: { select: { id: true, name: true } } } });

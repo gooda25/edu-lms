@@ -6,6 +6,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError } from "../core/middleware";
 import { listOf } from "../core/paging";
+import { awardPoints } from "../services/rewards";
 import { courseAccess, isStaff, need, visibleTo } from "../services/courseAccess";
 import { sectionRecipients } from "../services/notifications/audience";
 import { notify } from "../services/notifications/engine";
@@ -131,7 +132,14 @@ export async function finalizeAttempt(attemptId: string, status: "submitted" | "
     const att = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { quiz: { include: { questions: true } } } });
     const qs = attemptQs(att.quiz.questions, att.drawnIds);
     const score = gradeAnswers(qs, att.answers as Record<string, string>);
-    return tx.quizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt: now, score, maxScore: total(qs) } });
+    const done = await tx.quizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt: now, score, maxScore: total(qs) } });
+    return { done, quiz: att.quiz };
+  }).then(async (r) => {
+    if ("done" in r) { // لو المحاولة كانت اتقفلت قبل كده بنرجّع كما هي من غير نقاط جديدة
+      await awardPoints({ orgId: r.done.orgId, studentId: r.done.studentId, sectionId: r.quiz.sectionId, kind: "quiz", refId: r.quiz.id, perfect: !!r.done.maxScore && r.done.maxScore.gt(0) && r.done.score!.eq(r.done.maxScore) });
+      return r.done;
+    }
+    return r;
   });
 }
 export async function finalizeExpiredAttempts(now = new Date()) {

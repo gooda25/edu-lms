@@ -38,6 +38,18 @@ export const SETTINGS = {
   // الإتقان (حدود المستويات بالنسبة المئوية، بتتظبط من لوحة المالك)
   "mastery.proficientPercent": { type: "int", default: 70, min: 1, max: 100, ar: "نسبة الإتقان (متقن)", en: "Proficient percent" },
   "mastery.developingPercent": { type: "int", default: 40, min: 0, max: 99, ar: "نسبة الاقتراب من الإتقان (في تقدّم)", en: "Developing percent" },
+  // النقاط (قيم الأحداث بتتظبط من لوحة المالك)
+  "gamification.pointsLesson": { type: "int", default: 5, min: 0, max: 1000, ar: "نقاط إكمال درس", en: "Points per lesson" },
+  "gamification.pointsSubmission": { type: "int", default: 10, min: 0, max: 1000, ar: "نقاط تسليم تكليف في موعده", en: "Points per on-time submission" },
+  "gamification.pointsLateSubmission": { type: "int", default: 5, min: 0, max: 1000, ar: "نقاط تسليم متأخر", en: "Points per late submission" },
+  "gamification.pointsQuiz": { type: "int", default: 10, min: 0, max: 1000, ar: "نقاط إكمال اختبار", en: "Points per quiz" },
+  // كشف التشابه (إشارة للمعلم مش حكم)
+  "similarity.flagPercent": { type: "int", default: 60, min: 10, max: 100, ar: "نسبة التشابه اللي تظهر كتنبيه للمعلم", en: "Similarity percent shown as a flag" },
+  // المساعد الذكي (مقفول افتراضيًا، والمفتاح السري في Coolify مش هنا)
+  "ai.enabled": { type: "bool", default: false, ar: "تفعيل المساعد الذكي على مستوى المنصة", en: "Enable the AI assistant platform-wide" },
+  "ai.model": { type: "string", default: "claude-haiku-5-5", ar: "نموذج المساعد الذكي", en: "AI assistant model" },
+  "ai.dailyTeacherLimit": { type: "int", default: 30, min: 1, max: 1000, ar: "حد الطلبات اليومي للمعلم", en: "Daily requests per teacher" },
+  "ai.dailyStudentLimit": { type: "int", default: 10, min: 1, max: 1000, ar: "حد الأسئلة اليومي للطالب", en: "Daily questions per student" },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },

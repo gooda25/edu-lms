@@ -17,6 +17,8 @@ export default function Quizzes({ c }: { c: Ctx }) {
   const [result, setResult] = useState<any>(null);
   const [nq, setNq] = useState({ title: "", timeLimitMinutes: "20", maxAttempts: "1", showAnswers: "after_close", drawCount: "", lockdown: false, autoSubmitAfter: "" });
   const [objs, setObjs] = useState<{ id: string; code: string; title: string }[]>([]);
+  const [drafts, setDrafts] = useState<{ text: string; options: string[]; correctIndex: number }[]>([]);
+  const [aiOn, setAiOn] = useState(false);
   const [viol, setViol] = useState(0);
   const [warn, setWarn] = useState<string | null>(null);
   const [qd, setQd] = useState({ quizId: "", kind: "mcq", text: "", options: ["", "", ""], correct: 0, points: "1", objectiveId: "" });
@@ -27,6 +29,7 @@ export default function Quizzes({ c }: { c: Ctx }) {
 
   const load = useCallback(async () => { try { setList((await api(`/courses/${c.sectionId}/quizzes`, { locale: c.locale })).items); } catch (x: any) { c.setErr(x.message); } }, [c]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (editor) api(`/courses/${c.sectionId}/ai/status`, { locale: c.locale }).then((r) => setAiOn(!!r.enabled)).catch(() => setAiOn(false)); }, [editor, c.sectionId, c.locale]);
   useEffect(() => { if (editor) api(`/courses/${c.sectionId}/objectives`, { locale: c.locale }).then((r) => setObjs(r.items)).catch(() => undefined); }, [editor, c.sectionId, c.locale]);
 
   const finish = useCallback(async () => {
@@ -101,6 +104,11 @@ export default function Quizzes({ c }: { c: Ctx }) {
           </div>
           <p><button className="primary">{t("إنشاء", "Create")}</button></p>
         </form>
+        {aiOn && (
+          <div className="card">
+            <p><button onClick={() => { c.setErr(null); api(`/courses/${c.sectionId}/ai/quiz-draft`, { body: { count: 5 }, locale: c.locale }).then((r) => setDrafts(r.drafts)).catch((x) => c.setErr(x.message)); }}>{t("مسودة أسئلة بالمساعد الذكي", "Draft questions with the assistant")}</button> <HelpTip>{t("يولّد مسودة من نص الدروس المنشورة. راجعها بنفسك قبل الاستخدام، فقد تحتوي أخطاء.", "Drafts from published lesson text. Review before use, it can contain mistakes.")}</HelpTip></p>
+            {drafts.map((d, i) => <p key={i}>{d.text} <button onClick={() => { setQd({ ...qd, kind: "mcq", text: d.text, options: d.options, correct: d.correctIndex }); setDrafts(drafts.filter((_, k) => k !== i)); }}>{t("استخدم في نموذج السؤال", "Use in question form")}</button></p>)}
+          </div>)}
         {list.some((q) => !q.published) && (
           <form className="card" onSubmit={(e) => { e.preventDefault(); c.setErr(null); void api(`/courses/quizzes/${qd.quizId}/questions`, { body: qd.kind === "true_false" ? { kind: "true_false", text: qd.text, correctBool: qd.correct === 0, points: Number(qd.points) } : { kind: "mcq", text: qd.text, options: qd.options.filter(Boolean), correctIndex: qd.correct, points: Number(qd.points) }, locale: c.locale }).then(async (r) => { if (qd.objectiveId) await api(`/courses/quiz-questions/${r.id}/objective`, { method: "PATCH", body: { objectiveId: qd.objectiveId }, locale: c.locale }); setQd({ ...qd, text: "", options: ["", "", ""] }); c.setOk(t("أُضيف السؤال", "Question added")); return load(); }).catch((x) => c.setErr(x.message)); }}>
             <h3>{t("إضافة سؤال", "Add a question")}</h3>

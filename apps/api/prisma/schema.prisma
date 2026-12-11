@@ -32,6 +32,10 @@ model Organization {
   promotionPolicy Json?
   // استقبال إيقاف الطلاب من SMS: مقفول افتراضيًا. لو مقفول بنتجاهل الحدثين.
   honorAccessHolds Boolean @default(false)
+  // نقاط وشارات للطلاب. مقفولة افتراضيًا، المدرسة تفعّلها. مفيش ترتيب بين الطلاب (خصوصية الأطفال).
+  gamification Boolean @default(false)
+  // المساعد الذكي (بيبعت نص الدروس والسؤال لمزوّد LLM خارجي). مقفول افتراضيًا ولازم المؤسسة توافق.
+  aiAssistant Boolean @default(false)
   createdAt       DateTime @default(now())
 
   schools School[]
@@ -681,6 +685,7 @@ model Lesson {
   body        String? // نص الدرس (text)
   url         String? // رابط خارجي (link) بيتفحص http/https
   fileId      String? // ملف (file | video)
+  objectiveId String? // هدف التعلّم اللي بيغطيه الدرس (للتوصيات)
   position    Int       @default(0)
   publishedAt DateTime?
   createdAt   DateTime  @default(now())
@@ -739,6 +744,8 @@ model Assignment {
   allowResubmit Boolean   @default(false)
   categoryId    String? // فئة دفتر الدرجات
   objectiveId   String?
+  // تكليف جماعي: تسليم واحد من أي عضو ينسخ لكل أعضاء المجموعة، والتصحيح فردي لكل عضو
+  groupMode     Boolean   @default(false)
   publishedAt   DateTime?
   createdBy     String
   createdAt     DateTime  @default(now())
@@ -770,6 +777,8 @@ model Submission {
   // التصحيح بالرُبريك: [{ criterionId, levelIndex, points, comment? }]، وتعليق صوتي (ملف purpose=feedback)
   rubricScores Json?
   feedbackAudioId String?
+  groupId      String?
+  submittedBy  String?
   returnedAt   DateTime? // لما بتتسلّم للطالب (قبلها هو مبيشوفش الدرجة)
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
@@ -1199,4 +1208,103 @@ model LearningObjective {
   @@unique([courseId, code])
   @@index([orgId, courseId])
   @@map("learning_objectives")
+}
+
+// نقاط الطالب. مفتاح (طالب، نوع، مرجع) فريد عشان نفس الحدث ميتحسبش مرتين.
+model PointEvent {
+  id        String   @id @default(uuid())
+  orgId     String
+  studentId String
+  sectionId String?
+  kind      String // lesson | submission | quiz
+  refId     String
+  points    Int
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, kind, refId])
+  @@index([orgId, studentId])
+  @@map("point_events")
+}
+
+model BadgeAward {
+  id        String   @id @default(uuid())
+  orgId     String
+  studentId String
+  code      String
+  awardedAt DateTime @default(now())
+
+  @@unique([studentId, code])
+  @@map("badge_awards")
+}
+
+// مجموعات الطلاب داخل شعبة (مشاريع جماعية). الطالب في مجموعة واحدة بس لكل شعبة.
+model StudentGroup {
+  id        String   @id @default(uuid())
+  orgId     String
+  sectionId String
+  name      String
+  createdAt DateTime @default(now())
+
+  members GroupMember[]
+
+  @@unique([sectionId, name])
+  @@index([orgId, sectionId])
+  @@map("student_groups")
+}
+
+model GroupMember {
+  id        String @id @default(uuid())
+  groupId   String
+  sectionId String
+  studentId String
+
+  group StudentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, studentId])
+  @@unique([sectionId, studentId])
+  @@map("group_members")
+}
+
+// حصة مباشرة: الرابط بيلصقه المعلم (Zoom أو Meet أو Teams أو BigBlueButton...). مفيش ربط API بمزوّد بعد.
+model LiveSession {
+  id          String    @id @default(uuid())
+  orgId       String
+  sectionId   String
+  title       String
+  startsAt    DateTime
+  endsAt      DateTime
+  joinUrl     String
+  recordingUrl String?
+  status      String    @default("scheduled") // scheduled | ended | cancelled
+  createdBy   String
+  createdAt   DateTime  @default(now())
+
+  attendance LiveAttendance[]
+
+  @@index([sectionId, startsAt])
+  @@map("live_sessions")
+}
+
+model LiveAttendance {
+  id        String   @id @default(uuid())
+  sessionId String
+  studentId String
+  joinedAt  DateTime @default(now())
+
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@map("live_attendance")
+}
+
+// عدّاد استخدام المساعد الذكي لكل مستخدم في اليوم (سقف يومي من إعدادات المنصة)
+model AiUsage {
+  id     String @id @default(uuid())
+  orgId  String
+  userId String
+  day    String // YYYY-MM-DD (UTC)
+  count  Int    @default(0)
+
+  @@unique([userId, day])
+  @@map("ai_usage")
 }
