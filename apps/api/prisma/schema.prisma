@@ -911,3 +911,11 @@ model Message {
   @@index([threadId, createdAt])
   @@map("messages")
 }
+
+// علامة «اتعمل قبل كده» للأتمتة (ملخص أسبوعي، تنبيهات): المفتاح الفريد بيمنع تكرار نفس الرسالة حتى لو أكتر من عامل شغال
+model AutomationRun {
+  key       String   @id
+  createdAt DateTime @default(now())
+
+  @@map("automation_runs")
+}

@@ -62,6 +62,15 @@ export default function Admin() {
       setNu({ ...nu, name: "", email: "" }); void load();
     } catch (x: any) { setErr(x.message); }
   }
+  // رابط دعوة لأول دخول: المستخدم يختار كلمة سره بنفسه. الرابط بيظهر مرة واحدة ويصلح لاستخدام واحد.
+  async function invite(id: string) {
+    setErr(null);
+    try {
+      const r = await api(`/admin/users/${id}/invite`, { body: { send: false }, locale });
+      try { await navigator.clipboard.writeText(r.link); setOk(t("تم نسخ رابط الدعوة. أرسله للمستخدم (يعمل مرة واحدة).", "Invite link copied. Send it to the user (works once).")); }
+      catch { setOk(t(`رابط الدعوة (يعمل مرة واحدة): ${r.link}`, `Invite link (works once): ${r.link}`)); }
+    } catch (x: any) { setErr(x.message); }
+  }
   async function suspend(id: string) {
     if (!confirm(t("إيقاف هذا المستخدم؟", "Suspend this user?"))) return;
     setErr(null);
@@ -107,7 +116,7 @@ export default function Admin() {
             <tbody>{users.map((u) => (
               <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{schoolName(u.schoolId)}</td>
                 <td>{u.status === "active" ? t("نشط", "Active") : t("موقوف", "Suspended")}</td>
-                <td>{u.status === "active" && <button className="danger" onClick={() => suspend(u.id)}>{t("إيقاف", "Suspend")}</button>}</td></tr>
+                <td>{u.status === "active" && <div className="row"><button onClick={() => invite(u.id)}>{t("رابط دعوة", "Invite link")}</button><button className="danger" onClick={() => suspend(u.id)}>{t("إيقاف", "Suspend")}</button></div>}</td></tr>
             ))}</tbody></table></div>
         </>)}
         {tab === "audit" && (

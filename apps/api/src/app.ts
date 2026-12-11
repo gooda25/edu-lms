@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { errorHandler, localeMw } from "./core/middleware";
 import { academicRouter } from "./routes/academic";
 import { adminRouter } from "./routes/admin";
+import { invitesRouter } from "./routes/invites";
 import { callbacksRouter } from "./routes/notificationCallbacks";
 import { coursesRouter } from "./routes/courses";
 import { filesRouter, uploadsRouter } from "./routes/files";
@@ -48,6 +49,7 @@ export function createApp() {
   app.use("/api/me", myNotificationsRouter);
   app.use("/api/me", meRouter);
   app.use("/api/admin", adminRouter);
+  app.use("/api/admin", invitesRouter);
   app.use("/api/owner/panel", ownerRouter); // لوحة المالك (جلسة مالك + 2FA إجباري)
   app.use("/api/owner/v1", ownerV1Router); // عقد Owner API v1 للوحة الأم (توكن خدمة)
   app.use(errorHandler);

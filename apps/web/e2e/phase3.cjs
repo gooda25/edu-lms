@@ -146,6 +146,20 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   console.log("OK guardian and student daily summary on /home");
   await gp.screenshot({ path: OUT + "/p3-guardian-grades-mobile.png" });
 
+  // رابط الدعوة: الأدمن يولّده، وولي الأمر يختار كلمة سره من غير كلمة مؤقتة
+  await p.goto(base + "/admin"); await p.waitForSelector("td:has-text('dad@ishraq.test')");
+  await p.locator("tr:has-text('dad@ishraq.test') button:has-text('رابط دعوة')").click();
+  await p.waitForSelector(".msg-ok");
+  let linkTxt = (await p.locator(".msg-ok").textContent()) || "";
+  let invite = (linkTxt.match(/https?:\/\/\S+/) || [])[0];
+  if (!invite) { invite = await p.evaluate(() => navigator.clipboard.readText()).catch(() => null); }
+  if (!invite) throw new Error("no invite link: " + linkTxt);
+  const ictx = await browser.newContext({ viewport: { width: 390, height: 800 } }); const ip = await ictx.newPage(); watch(ip, "invited");
+  await ip.goto(invite); await ip.waitForSelector("#p"); await ip.fill("#p", "Dad-invited-pass-1"); await ip.click("button.primary"); await ip.waitForSelector(".msg-ok");
+  await ip.goto(base + "/login"); await ip.fill("#org", code); await ip.fill("#em", "dad@ishraq.test"); await ip.fill("#pw", "Dad-invited-pass-1"); await ip.click("button.primary");
+  await ip.waitForSelector("text=أبنائي");
+  console.log("OK invite link: guardian chose own password and logged in without temp password");
+
   // ملاحظات الكونسول
   if (errors.length) { console.log("CONSOLE ERRORS:\n" + errors.join("\n")); process.exitCode = 1; } else console.log("OK no console errors");
   await browser.close();
