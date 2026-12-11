@@ -43,6 +43,10 @@ describe("استقبال أحداث SMS: التوقيع والتكرار", () =>
     expect(bads.map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
     expect(new Set(bads.map((r) => JSON.stringify(r.body.error))).size).toBe(1);
     expect((await send(ev("academic_year.created", {}), { idem: "different-key-1" })).status).toBe(400);
+    // نوع مش بتاع LMS: 202 ومتجاهل ومبيتخزّنش
+    const fin = await send(ev("invoice.created", { invoiceId: "i1" }));
+    expect([fin.status, fin.body]).toEqual([202, { ok: true, ignored: true }]);
+    expect(await prisma.integrationInbox.count({ where: { type: "invoice.created" } })).toBe(0);
     // ربط موقوف: 401
     await prisma.productLink.updateMany({ data: { status: "paused" } });
     expect((await send(ev("academic_year.created", { academicYearId: "y2", name: "x", startDate: "2026-01-01", endDate: "2026-12-31" }))).status).toBe(401);

@@ -197,6 +197,12 @@ export async function applyEvent(link: ProductLink, ev: Ev): Promise<void> {
   }
 }
 
+// الأنواع اللي LMS بيتعامل معاها. أي نوع تاني بيتردّ عليه 202 {ok:true, ignored:true} (نفس صيغة مكتباتي) ومبيتخزّنش.
+export const HANDLED_TYPES = new Set([
+  "academic_year.created", "academic_year.current_changed", "term.created", "unit.created", "unit.updated", "unit.deleted", "section.created",
+  "student.enrolled", "student.updated", "student.transferred", "student.graduated", "student.promoted", "student.section_changed",
+  "student.access_held", "student.access_released", "guardian.created", "guardian.updated", "guardian.linked", "guardian.unlinked", "attendance.recorded",
+]);
 const MAX_ATTEMPTS = 20;
 // نسجّل نتيجة تطبيق الحدث على سطر الصندوق
 export async function applyInbox(link: ProductLink, row: { id: string; type: string; occurredAt: Date; payload: unknown; attempts: number }) {

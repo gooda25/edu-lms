@@ -7,7 +7,7 @@ import { prisma } from "../core/db";
 import { authUser, HttpError, requirePermission } from "../core/middleware";
 import { listOf, paging } from "../core/paging";
 import { verifyRequest } from "../core/security";
-import { applyInbox, retryInbox } from "../services/integration/apply";
+import { applyInbox, HANDLED_TYPES, retryInbox } from "../services/integration/apply";
 
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
 const EVENTS_PATH = "/api/integration/v1/events";
@@ -33,6 +33,8 @@ integrationRouter.post("/events", wrap(async (req, res) => {
   if (ev.organizationId !== link.externalOrganizationId) throw unauthorized();
   const idem = req.get("idempotency-key");
   if (idem && idem !== ev.id) throw new HttpError(400, "idempotency_mismatch", "مفتاح التكرار لا يطابق رقم الحدث", "Idempotency key does not match the event id");
+  // نوع مش ليه معنى في LMS (مالية وغيرها): قبول من غير تخزين، بنفس رد مكتباتي
+  if (!HANDLED_TYPES.has(ev.type)) return res.status(202).json({ ok: true, ignored: true });
   let row;
   try {
     row = await prisma.integrationInbox.create({ data: { orgId: link.organizationId, linkId: link.id, eventId: ev.id, type: ev.type, occurredAt: new Date(ev.occurredAt), payload: ev as unknown as Prisma.InputJsonValue } });
