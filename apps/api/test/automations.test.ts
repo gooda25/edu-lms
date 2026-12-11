@@ -23,7 +23,7 @@ describe("الأتمتة: ملخص أسبوعي وتنبيهات", () => {
   it("مقفولة افتراضيًا: مفيش رسالة تتبعت من غير تفعيل من الإعدادات", async () => {
     const { w, t1, dadId } = await setup();
     await request(app).post(`/api/courses/${w.A}/assignments`).set(auth(t1)).send({ title: "واجب", maxPoints: 10, publish: true, dueAt: new Date(+THU - day).toISOString() });
-    expect(await runAutomations(THU)).toEqual({ digests: 0, alerts: 0 });
+    expect(await runAutomations(THU)).toEqual({ digests: 0, alerts: 0, promotions: 0 });
     expect(await count(dadId, "digest.weekly")).toBe(0);
   });
 

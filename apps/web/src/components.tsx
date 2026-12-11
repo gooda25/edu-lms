@@ -60,6 +60,7 @@ const NAV: [string, string, string, string][] = [
   ["/admin", "الإدارة", "Admin", "user.view"],
   ["/admin/students", "الطلاب", "Students", "student.view"],
   ["/admin/academic", "الهيكل الأكاديمي", "Academic", "academic.view"],
+  ["/admin/promotion", "الترقية السنوية", "Promotion", "student.manage"],
   ["/admin/notifications", "الإشعارات", "Notifications", "notification.view"],
   ["/admin/import", "الاستيراد", "Import", "student.import"],
   ["/admin/settings", "إعدادات المؤسسة", "Settings", "org.manage"],

@@ -4,6 +4,8 @@ import { getSetting } from "../core/settings";
 import { type Locale, t } from "@lms/shared";
 import { nudge, notify } from "./notifications/engine";
 import { renderTemplate } from "./notifications/templates";
+import { audit } from "../core/audit";
+import { isSmsManaged, policyFor, runPromotion } from "./promotion";
 import { studentSummary } from "./summary";
 
 // كل الأرقام من إعدادات المنصة (لوحة المالك) ومقفولة افتراضيًا: مفيش رسالة تلقائية تتبعت قبل ما أحمد يفعّلها.
@@ -95,6 +97,26 @@ export async function runAlerts(now = new Date()) {
   return sent;
 }
 
+// الترقية السنوية التلقائية: لكل مؤسسة (مش مربوطة بـSMS) آخر سنة دراسية خلصت. بتترقّى الناجحين اللي نتايجهم اتقفلت،
+// وبتسيب الباقي (ناقص، محتاج وحدة) للمدير. محاولة كل أسبوع لحد ما يخلص الباقي.
+export async function runPromotions(now = new Date()) {
+  let total = 0;
+  for (const org of await prisma.organization.findMany({ where: { status: "active" }, select: { id: true, timezone: true } })) {
+    if ((await isSmsManaged(org.id)) || !(await policyFor(org.id)).auto) continue; // مع SMS هو اللي بيرقّي
+    const today = localParts(now, org.timezone).date;
+    const year = await prisma.academicYear.findFirst({ where: { orgId: org.id, endsOn: { lt: new Date(today + "T00:00:00Z") } }, orderBy: { endsOn: "desc" } });
+    if (!year) continue;
+    const wk = weekKey(today, 0);
+    if (!(await claim(`promotion:${org.id}:${year.id}:${wk}`))) continue;
+    const r = await runPromotion(org.id, year.id, { mode: "auto", now });
+    if (r.processed || Object.keys(r.counts).length) {
+      await audit(null, { action: "promotion.auto_run", orgId: org.id, targetType: "AcademicYear", targetId: year.id, actorType: "system", meta: { ...r.counts, processed: r.processed } });
+      total += r.processed;
+    }
+  }
+  return total;
+}
+
 export async function runAutomations(now = new Date()) {
-  return { digests: await runWeeklyDigests(now), alerts: await runAlerts(now) };
+  return { digests: await runWeeklyDigests(now), alerts: await runAlerts(now), promotions: await runPromotions(now) };
 }

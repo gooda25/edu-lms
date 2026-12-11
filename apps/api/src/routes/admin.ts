@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { t } from "@lms/shared";
@@ -101,8 +102,10 @@ adminRouter.put("/org", requirePermission("org.manage"), wrap(async (req, res) =
     timezone: z.string().refine((z) => { try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }).optional(),
     dpoName: z.string().min(2).max(120).nullable().optional(),
     dpoEmail: z.string().email().nullable().optional(),
+    promotionPolicy: z.object({ auto: z.boolean(), passPercent: z.number().min(0).max(100), maxFailedSubjects: z.number().int().min(0).max(20) }).partial().nullable().optional(),
   }).parse(req.body);
-  const o = await prisma.organization.update({ where: { id: req.user!.orgId }, data: b });
+  const { promotionPolicy, ...rest } = b;
+  const o = await prisma.organization.update({ where: { id: req.user!.orgId }, data: { ...rest, ...(promotionPolicy === undefined ? {} : { promotionPolicy: promotionPolicy === null ? Prisma.DbNull : promotionPolicy }) } });
   await audit(req, { action: "organization.settings_updated", targetType: "Organization", targetId: o.id, meta: b });
   res.json({ ok: true });
 }));

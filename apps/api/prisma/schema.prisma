@@ -23,6 +23,8 @@ model Organization {
   curriculum      String? // egyptian_national | igcse | american | ib | british | other
   dpoName         String? // مسؤول حماية البيانات
   dpoEmail        String?
+  // سياسة الترقية السنوية للمؤسسة: { auto, passPercent, maxFailedSubjects }، وغير المحدد بيجي من إعدادات المنصة
+  promotionPolicy Json?
   createdAt       DateTime @default(now())
 
   schools School[]
@@ -1089,4 +1091,25 @@ model IntegrationMigration {
 
   @@index([orgId, linkId])
   @@map("integration_migrations")
+}
+
+// نتيجة الترقية السنوية لكل طالب في سنة دراسية. promoted/repeated/graduated نهائية للسنة دي،
+// وincomplete/needs_mapping/no_target معلّقة لحد ما حد يكمّلها.
+model StudentPromotion {
+  id             String   @id @default(uuid())
+  orgId          String
+  yearId         String
+  studentId      String
+  fromUnitId     String?
+  toUnitId       String?
+  outcome        String // promoted | repeated | graduated | incomplete | needs_mapping | no_target
+  failedSubjects Int      @default(0)
+  reason         String?
+  mode           String   @default("manual") // manual | auto
+  runBy          String?
+  at             DateTime @default(now())
+
+  @@unique([orgId, yearId, studentId])
+  @@index([orgId, yearId, outcome])
+  @@map("student_promotions")
 }

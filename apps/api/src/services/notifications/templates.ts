@@ -53,3 +53,14 @@ registerTemplate<{ student: string; title: string }>("alert.missed_deadline", {
   inApp: true,
   render: (d, l) => ({ title: t("تنبيه: تسليم فائت", "Alert: missed deadline", l), body: t(`لم يسلّم ${d.student} «${d.title}» حتى موعده.`, `${d.student} did not submit "${d.title}" by the deadline.`, l) }),
 });
+
+registerTemplate<{ student: string; outcome: string; unit: string }>("promotion.result", {
+  category: "academic",
+  inApp: true,
+  render: (d, l) => ({
+    title: t("نتيجة الترقية السنوية", "Annual promotion result", l),
+    body: d.outcome === "repeated" ? t(`${d.student}: النتيجة تستلزم إعادة السنة الدراسية.`, `${d.student}: the result requires repeating the year.`, l)
+      : d.outcome === "graduated" ? t(`مبروك، تخرّج ${d.student}.`, `Congratulations, ${d.student} has graduated.`, l)
+      : t(`مبروك، تمت ترقية ${d.student}${d.unit ? ` إلى ${d.unit}` : ""}.`, `Congratulations, ${d.student} was promoted${d.unit ? ` to ${d.unit}` : ""}.`, l),
+  }),
+});

@@ -162,6 +162,14 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await tp.waitForSelector("li:has-text('مكتب 12')");
   console.log("OK office hours added");
 
+  // الترقية السنوية: المعاينة بنتيجة الطالبة بعد إقفال الدرجات (الصف التالي مش معرّف فبتظهر «لا يوجد صف تالي»)
+  await p.goto(base + "/admin/promotion"); await p.waitForSelector("text=نسبة النجاح 50%");
+  await p.waitForSelector("td:has-text('منى أحمد')");
+  const row = await p.locator("tr:has-text('منى أحمد')").textContent();
+  if (!/لا يوجد صف تالي/.test(row)) throw new Error("unexpected promotion preview row: " + row);
+  await p.screenshot({ path: OUT + "/p5-promotion-preview.png" });
+  console.log("OK promotion preview shows the student with grades locked");
+
   // رابط الدعوة: الأدمن يولّده، وولي الأمر يختار كلمة سره من غير كلمة مؤقتة
   await p.goto(base + "/admin"); await p.waitForSelector("td:has-text('dad@ishraq.test')");
   await p.locator("tr:has-text('dad@ishraq.test') button:has-text('رابط دعوة')").click();
