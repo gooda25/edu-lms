@@ -13,7 +13,8 @@ type Sub = { id: string; student: { id: string; name: string }; attempt: number;
 export default function Assignments({ c }: { c: Ctx }) {
   const { t } = usePrefs();
   const [list, setList] = useState<A[]>([]);
-  const [f, setF] = useState({ title: "", instructions: "", maxPoints: "20", dueAt: "", latePenaltyPercent: "0", submissionType: "both" });
+  const [f, setF] = useState({ title: "", instructions: "", maxPoints: "20", dueAt: "", latePenaltyPercent: "0", submissionType: "both", objectiveId: "" });
+  const [objs, setObjs] = useState<{ id: string; code: string; title: string }[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [subs, setSubs] = useState<{ submissions: Sub[]; missing: { id: string; name: string }[] } | null>(null);
   const [mine, setMine] = useState<any>(null);
@@ -24,6 +25,7 @@ export default function Assignments({ c }: { c: Ctx }) {
 
   const load = useCallback(async () => { try { setList((await api(`/courses/${c.sectionId}/assignments`, { locale: c.locale })).items); } catch (x: any) { c.setErr(x.message); } }, [c]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (editor) api(`/courses/${c.sectionId}/objectives`, { locale: c.locale }).then((r) => setObjs(r.items)).catch(() => undefined); }, [editor, c.sectionId, c.locale]);
   const run = async (fn: () => Promise<void>) => { c.setErr(null); c.setOk(null); try { await fn(); await load(); } catch (x: any) { c.setErr(x.message); } };
 
   async function show(a: A) {
@@ -46,7 +48,7 @@ export default function Assignments({ c }: { c: Ctx }) {
     <>
       {editor && (
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-          await api(`/courses/${c.sectionId}/assignments`, { body: { title: f.title, instructions: f.instructions || undefined, maxPoints: Number(f.maxPoints), dueAt: f.dueAt ? new Date(f.dueAt).toISOString() : null, latePenaltyPercent: Number(f.latePenaltyPercent), submissionType: f.submissionType, publish: true }, locale: c.locale });
+          await api(`/courses/${c.sectionId}/assignments`, { body: { title: f.title, instructions: f.instructions || undefined, maxPoints: Number(f.maxPoints), dueAt: f.dueAt ? new Date(f.dueAt).toISOString() : null, latePenaltyPercent: Number(f.latePenaltyPercent), submissionType: f.submissionType, objectiveId: f.objectiveId || null, publish: true }, locale: c.locale });
           setF({ ...f, title: "", instructions: "" });
         }); }}>
           <h3>{t("تكليف جديد", "New assignment")} <HelpTip>{t("يصل إشعار للطلاب وأولياء أمورهم عند النشر. نسبة خصم التأخير تُطبَّق على الدرجة عند التصحيح.", "Students and guardians are notified on publish. The late penalty applies to the grade when marking.")}</HelpTip></h3>
@@ -56,6 +58,7 @@ export default function Assignments({ c }: { c: Ctx }) {
             <div><label htmlFor="ad">{t("آخر موعد", "Due")}</label><input id="ad" type="datetime-local" value={f.dueAt} onChange={(e) => setF({ ...f, dueAt: e.target.value })} /></div>
             <div><label htmlFor="ap">{t("خصم التأخير %", "Late penalty %")}</label><input id="ap" inputMode="numeric" value={f.latePenaltyPercent} onChange={(e) => setF({ ...f, latePenaltyPercent: e.target.value })} /></div>
             <div><label htmlFor="as">{t("نوع التسليم", "Submission type")}</label><select id="as" value={f.submissionType} onChange={(e) => setF({ ...f, submissionType: e.target.value })}><option value="both">{t("نص وملفات", "Text and files")}</option><option value="text">{t("نص فقط", "Text only")}</option><option value="file">{t("ملفات فقط", "Files only")}</option></select></div>
+            {objs.length > 0 && <div><label htmlFor="ao">{t("هدف التعلّم", "Learning objective")}</label><select id="ao" value={f.objectiveId} onChange={(e) => setF({ ...f, objectiveId: e.target.value })}><option value="">{t("بدون", "None")}</option>{objs.map((o) => <option key={o.id} value={o.id}>{o.code} {o.title}</option>)}</select></div>}
           </div>
           <label htmlFor="ai">{t("التعليمات", "Instructions")}</label><textarea id="ai" rows={3} value={f.instructions} onChange={(e) => setF({ ...f, instructions: e.target.value })} />
           <p><button className="primary">{t("نشر التكليف", "Publish assignment")}</button></p>

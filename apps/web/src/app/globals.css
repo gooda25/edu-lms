@@ -40,3 +40,5 @@ th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border)
 /* الأحمر #DC2626 على #FEF2F2 نسبته 4.4 (أقل من 4.5)، فالفاتح بيستخدم أحمر أغمق */
 :root, :root[data-theme="light"] { --danger-text-aa: #B91C1C; }
 :root[data-theme="dark"] { --danger-text-aa: var(--danger-text); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

@@ -259,6 +259,35 @@ const axeCheck = async (page, name) => {
   await sso.click("text=دخول ولي الأمر عبر SMS"); await sso.waitForURL((u) => u.pathname === "/home", { timeout: 20000 }); await sso.waitForSelector("text=أبنائي");
   await sso.screenshot({ path: OUT + "/p6-sso-home-mobile.png" });
   console.log("OK single sign-on: guardian from SMS signed in through the identity provider (PKCE) and landed on /home");
+
+  // الإتقان (L1) والاختبار الآمن (L6): هدف تعلّم، سؤال مربوط، اختبار آمن بتسليم تلقائي بعد مخالفتين
+  await tp.click("button:has-text('الإتقان')");
+  await tp.fill("#oc", "M.1"); await tp.fill("#ot", "الكسور"); await tp.click("form.card button:has-text('إضافة هدف')");
+  await tp.waitForSelector("text=أُضيف الهدف"); await tp.waitForSelector("th:has-text('M.1')"); await axeCheck(tp, "course-mastery");
+  await tp.click("button:has-text('الاختبارات')");
+  await tp.fill("#qt", "اختبار آمن"); await tp.fill("#ql", "10"); await tp.fill("#qa", "1");
+  await tp.locator("label:has-text('وضع الاختبار الآمن') input").check(); await tp.fill("#qau", "2");
+  await tp.click("form.card button:has-text('إنشاء')"); await tp.waitForSelector("h3:has-text('اختبار آمن')");
+  await tp.selectOption("#qq", { label: "اختبار آمن (0 سؤال)" }).catch(async () => { await tp.selectOption("#qq", { index: 1 }); });
+  await tp.selectOption("#qo", { index: 1 });
+  await tp.fill("#qx", "ما ناتج 3 × 3؟"); await tp.fill("[aria-label='الخيار 1']", "9"); await tp.fill("[aria-label='الخيار 2']", "6"); await tp.fill("[aria-label='الخيار 3']", "3");
+  await tp.click("form.card button:has-text('إضافة السؤال')"); await tp.waitForSelector("text=أُضيف السؤال");
+  await tp.locator(".card:has(h3:has-text('اختبار آمن')) button:has-text('نشر')").click(); await tp.waitForSelector(".card:has(h3:has-text('اختبار آمن')) button:has-text('النتائج')");
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.click("button:has-text('الاختبارات')");
+  await sp.locator(".card:has(h3:has-text('اختبار آمن')) button:has-text('ابدأ')").click();
+  await sp.waitForSelector("text=اختبار آمن: ابقَ في ملء الشاشة"); await axeCheck(sp, "student-secure-quiz");
+  await sp.screenshot({ path: OUT + "/p7-secure-quiz-mobile.png" });
+  await sp.evaluate(() => document.dispatchEvent(new Event("paste", { cancelable: true })));
+  await sp.waitForSelector("text=المخالفات المسجلة: 1");
+  await sp.evaluate(() => document.dispatchEvent(new Event("copy", { cancelable: true })));
+  await sp.waitForSelector("text=تم التسليم", { timeout: 15000 });
+  await tp.locator(".card:has(h3:has-text('اختبار آمن')) button:has-text('النتائج')").click();
+  await tp.waitForSelector("li:has-text('مخالفات: 2')");
+  console.log("OK mastery tab + secure quiz: violations logged, auto submitted after 2, teacher sees the count");
+  await sp.click("button:has-text('الإتقان')");
+  await sp.waitForSelector("th:has-text('M.1')"); await sp.waitForSelector("td:has-text('لا بيانات'), td:has-text('بداية'), td:has-text('متقن'), td:has-text('في تقدّم')");
+  await axeCheck(sp, "student-mastery");
+  console.log("OK student sees own mastery report");
   idp.close();
 
   // نتيجة فحص إمكانية الوصول

@@ -9,6 +9,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError } from "../core/middleware";
 import { dateOnly, listOf, paging } from "../core/paging";
+import { assertObjective } from "../services/mastery";
 import { courseAccess, isStaff, need, visibleTo, type CourseCtx } from "../services/courseAccess";
 import { notify } from "../services/notifications/engine";
 import { sectionRecipients } from "../services/notifications/audience";
@@ -140,6 +141,7 @@ const asg = z.object({
   title: z.string().min(2).max(200), instructions: z.string().max(20000).optional(), dueAt: z.string().datetime().nullable().optional(),
   maxPoints: z.number().positive().max(10000), submissionType: z.enum(["text", "file", "both"]).default("both"),
   allowLate: z.boolean().default(true), latePenaltyPercent: z.number().int().min(0).max(100).default(0), allowResubmit: z.boolean().default(false), publish: z.boolean().default(false),
+  objectiveId: z.string().nullable().optional(),
 });
 
 async function notifyAssignment(orgId: string, sectionId: string, a: { title: string; dueAt: Date | null }) {
@@ -151,7 +153,8 @@ async function notifyAssignment(orgId: string, sectionId: string, a: { title: st
 coursesRouter.post("/:sectionId/assignments", wrap(async (req, res) => {
   const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req);
   const b = asg.parse(req.body);
-  const a = await prisma.assignment.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, dueAt: b.dueAt ? new Date(b.dueAt) : null, maxPoints: new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
+  await assertObjective(ctx.section, b.objectiveId);
+  const a = await prisma.assignment.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, dueAt: b.dueAt ? new Date(b.dueAt) : null, maxPoints: new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId ?? null, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
   if (b.publish) await notifyAssignment(a.orgId, a.sectionId, a);
   await audit(req, { action: "assignment.created", schoolId: ctx.section.schoolId, targetType: "Assignment", targetId: a.id });
   res.status(201).json({ id: a.id });
@@ -186,8 +189,9 @@ async function assignmentOf(req: any, id: string, roles: ("editor" | "grader" | 
 coursesRouter.patch("/assignments/:id", wrap(async (req, res) => {
   const { a, ctx } = await assignmentOf(req, req.params.id, ["editor"]);
   const b = asg.partial().parse(req.body);
+  await assertObjective(await prisma.section.findUniqueOrThrow({ where: { id: a.sectionId } }), b.objectiveId);
   const wasPublished = !!a.publishedAt;
-  await prisma.assignment.update({ where: { id: a.id }, data: { title: b.title, instructions: b.instructions, dueAt: b.dueAt === undefined ? undefined : b.dueAt ? new Date(b.dueAt) : null, maxPoints: b.maxPoints === undefined ? undefined : new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, publishedAt: pub(b.publish, a.publishedAt) } });
+  await prisma.assignment.update({ where: { id: a.id }, data: { title: b.title, instructions: b.instructions, dueAt: b.dueAt === undefined ? undefined : b.dueAt ? new Date(b.dueAt) : null, maxPoints: b.maxPoints === undefined ? undefined : new Prisma.Decimal(b.maxPoints), submissionType: b.submissionType, allowLate: b.allowLate, latePenaltyPercent: b.latePenaltyPercent, allowResubmit: b.allowResubmit, objectiveId: b.objectiveId, publishedAt: pub(b.publish, a.publishedAt) } });
   if (b.publish && !wasPublished) await notifyAssignment(a.orgId, a.sectionId, { title: b.title ?? a.title, dueAt: a.dueAt });
   void ctx;
   res.json({ ok: true });

@@ -34,6 +34,7 @@ const quizBody = z.object({
   shuffleQuestions: z.boolean().default(false), shuffleOptions: z.boolean().default(false),
   maxAttempts: z.number().int().min(1).max(20).default(1), showAnswers: z.enum(["after_submit", "after_close", "never"]).default("after_close"),
   categoryId: z.string().nullable().optional(), publish: z.boolean().default(false),
+  drawCount: z.number().int().min(1).max(500).nullable().optional(), lockdown: z.boolean().default(false), autoSubmitAfter: z.number().int().min(1).max(50).nullable().optional(),
 });
 
 async function checkCategory(req: any, sectionId: string, categoryId?: string | null) {
@@ -45,7 +46,7 @@ quizzesRouter.post("/:sectionId/quizzes", wrap(async (req, res) => {
   const b = quizBody.parse(req.body);
   if (b.opensAt && b.closesAt && new Date(b.closesAt) <= new Date(b.opensAt)) throw bad("invalid_window", "موعد الإغلاق قبل الفتح", "Closing is before opening");
   await checkCategory(req, ctx.section.id, b.categoryId);
-  const q = await prisma.quiz.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, timeLimitMinutes: b.timeLimitMinutes ?? null, opensAt: b.opensAt ? new Date(b.opensAt) : null, closesAt: b.closesAt ? new Date(b.closesAt) : null, shuffleQuestions: b.shuffleQuestions, shuffleOptions: b.shuffleOptions, maxAttempts: b.maxAttempts, showAnswers: b.showAnswers, categoryId: b.categoryId ?? null, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
+  const q = await prisma.quiz.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, instructions: b.instructions, timeLimitMinutes: b.timeLimitMinutes ?? null, opensAt: b.opensAt ? new Date(b.opensAt) : null, closesAt: b.closesAt ? new Date(b.closesAt) : null, shuffleQuestions: b.shuffleQuestions, shuffleOptions: b.shuffleOptions, maxAttempts: b.maxAttempts, showAnswers: b.showAnswers, categoryId: b.categoryId ?? null, drawCount: b.drawCount ?? null, lockdown: b.lockdown, autoSubmitAfter: b.autoSubmitAfter ?? null, publishedAt: b.publish ? new Date() : null, createdBy: req.user.id } });
   await audit(req, { action: "quiz.created", schoolId: ctx.section.schoolId, targetType: "Quiz", targetId: q.id });
   res.status(201).json({ id: q.id });
 }));
@@ -64,9 +65,9 @@ quizzesRouter.patch("/quizzes/:id", wrap(async (req, res) => {
   await checkCategory(req, quiz.sectionId, b.categoryId);
   const started = await prisma.quizAttempt.count({ where: { quizId: quiz.id } });
   // شروط الاختبار (وقت، محاولات، خلط) مبتتغيّرش بعد ما حد بدأ (عدل للجميع)
-  if (started && (b.timeLimitMinutes !== undefined || b.maxAttempts !== undefined || b.shuffleQuestions !== undefined || b.shuffleOptions !== undefined)) throw bad("quiz_has_attempts", "بدأ طلاب الاختبار فلا تتغيّر شروطه", "Students already started; rules can no longer change", 409);
+  if (started && (b.timeLimitMinutes !== undefined || b.maxAttempts !== undefined || b.shuffleQuestions !== undefined || b.shuffleOptions !== undefined || b.drawCount !== undefined || b.lockdown !== undefined || b.autoSubmitAfter !== undefined)) throw bad("quiz_has_attempts", "بدأ طلاب الاختبار فلا تتغيّر شروطه", "Students already started; rules can no longer change", 409);
   const wasPublished = !!quiz.publishedAt;
-  await prisma.quiz.update({ where: { id: quiz.id }, data: { title: b.title, instructions: b.instructions, timeLimitMinutes: b.timeLimitMinutes, opensAt: b.opensAt === undefined ? undefined : b.opensAt ? new Date(b.opensAt) : null, closesAt: b.closesAt === undefined ? undefined : b.closesAt ? new Date(b.closesAt) : null, shuffleQuestions: b.shuffleQuestions, shuffleOptions: b.shuffleOptions, maxAttempts: b.maxAttempts, showAnswers: b.showAnswers, categoryId: b.categoryId, publishedAt: b.publish === undefined ? undefined : b.publish ? quiz.publishedAt ?? new Date() : null } });
+  await prisma.quiz.update({ where: { id: quiz.id }, data: { title: b.title, instructions: b.instructions, timeLimitMinutes: b.timeLimitMinutes, opensAt: b.opensAt === undefined ? undefined : b.opensAt ? new Date(b.opensAt) : null, closesAt: b.closesAt === undefined ? undefined : b.closesAt ? new Date(b.closesAt) : null, shuffleQuestions: b.shuffleQuestions, shuffleOptions: b.shuffleOptions, maxAttempts: b.maxAttempts, showAnswers: b.showAnswers, categoryId: b.categoryId, drawCount: b.drawCount, lockdown: b.lockdown, autoSubmitAfter: b.autoSubmitAfter, publishedAt: b.publish === undefined ? undefined : b.publish ? quiz.publishedAt ?? new Date() : null } });
   if (b.publish && !wasPublished) {
     const to = await sectionRecipients(quiz.orgId, quiz.sectionId, "both");
     if (to.length) await notify({ orgId: quiz.orgId, recipients: to, type: "quiz.published", category: "academic", title: "اختبار جديد", body: b.title ?? quiz.title, data: { sectionId: quiz.sectionId } });
@@ -109,6 +110,14 @@ quizzesRouter.delete("/quiz-questions/:id", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// أسئلة المحاولة: لو الاختبار بسحب عشوائي بنرجّع المسحوبة بس (بترتيبها الأصلي)، وإلا كلها
+function attemptQs<T extends { id: string }>(all: T[], drawn: unknown): T[] {
+  if (!Array.isArray(drawn)) return all;
+  const ids = new Set(drawn as string[]);
+  return all.filter((q) => ids.has(q.id));
+}
+const drawFor = (quiz: { drawCount: number | null; questions: { id: string }[] }, seed: string) =>
+  quiz.drawCount && quiz.drawCount < quiz.questions.length ? shuffled(quiz.questions, seed + ":draw").slice(0, quiz.drawCount).map((q) => q.id) : null;
 const total = (qs: { points: Prisma.Decimal }[]) => qs.reduce((a, q) => a.add(q.points), new Prisma.Decimal(0));
 function gradeAnswers(qs: { id: string; correct: string; points: Prisma.Decimal }[], answers: Record<string, string>) {
   return qs.reduce((a, q) => (answers[q.id] === q.correct ? a.add(q.points) : a), new Prisma.Decimal(0));
@@ -120,8 +129,9 @@ export async function finalizeAttempt(attemptId: string, status: "submitted" | "
     const [a] = await tx.$queryRaw<{ id: string; status: string }[]>`SELECT id, status FROM quiz_attempts WHERE id = ${attemptId} FOR UPDATE`;
     if (!a || a.status !== "in_progress") return tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId } });
     const att = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { quiz: { include: { questions: true } } } });
-    const score = gradeAnswers(att.quiz.questions, att.answers as Record<string, string>);
-    return tx.quizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt: now, score, maxScore: total(att.quiz.questions) } });
+    const qs = attemptQs(att.quiz.questions, att.drawnIds);
+    const score = gradeAnswers(qs, att.answers as Record<string, string>);
+    return tx.quizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt: now, score, maxScore: total(qs) } });
   });
 }
 export async function finalizeExpiredAttempts(now = new Date()) {
@@ -151,7 +161,7 @@ quizzesRouter.get("/:sectionId/quizzes", wrap(async (req, res) => {
 
 quizzesRouter.get("/quizzes/:id", wrap(async (req, res) => {
   const { quiz } = await quizOf(req, req.params.id, ["editor", "grader"]);
-  res.json({ id: quiz.id, title: quiz.title, instructions: quiz.instructions, timeLimitMinutes: quiz.timeLimitMinutes, opensAt: quiz.opensAt, closesAt: quiz.closesAt, maxAttempts: quiz.maxAttempts, showAnswers: quiz.showAnswers, published: !!quiz.publishedAt, questions: quiz.questions.map((q) => ({ id: q.id, kind: q.kind, text: q.text, options: q.options, correct: q.correct, points: dec(q.points) })) });
+  res.json({ id: quiz.id, title: quiz.title, instructions: quiz.instructions, timeLimitMinutes: quiz.timeLimitMinutes, opensAt: quiz.opensAt, closesAt: quiz.closesAt, maxAttempts: quiz.maxAttempts, showAnswers: quiz.showAnswers, drawCount: quiz.drawCount, lockdown: quiz.lockdown, autoSubmitAfter: quiz.autoSubmitAfter, published: !!quiz.publishedAt, questions: quiz.questions.map((q) => ({ id: q.id, kind: q.kind, text: q.text, options: q.options, correct: q.correct, points: dec(q.points) })) });
 }));
 
 // ---------- محاولة الطالب ----------
@@ -168,16 +178,17 @@ quizzesRouter.post("/quizzes/:id/start", wrap(async (req, res) => {
     const open = mine.find((a) => a.status === "in_progress");
     if (open) return { row: open, resumed: true as const };
     if (mine.length >= quiz.maxAttempts) throw bad("no_attempts_left", "استنفدت المحاولات", "No attempts left", 409);
+    const seed0 = crypto.randomUUID();
     const limitEnd = quiz.timeLimitMinutes ? new Date(now.getTime() + quiz.timeLimitMinutes * 60000) : null;
     const deadline = limitEnd && quiz.closesAt ? new Date(Math.min(+limitEnd, +quiz.closesAt)) : limitEnd ?? quiz.closesAt;
-    return { row: await tx.quizAttempt.create({ data: { orgId: quiz.orgId, quizId: quiz.id, studentId: req.user.id, attempt: mine.length + 1, seed: crypto.randomUUID(), startedAt: now, deadlineAt: deadline } }), resumed: false as const };
+    return { row: await tx.quizAttempt.create({ data: { orgId: quiz.orgId, quizId: quiz.id, studentId: req.user.id, attempt: mine.length + 1, seed: seed0, drawnIds: drawFor(quiz, seed0) ?? undefined, startedAt: now, deadlineAt: deadline } }), resumed: false as const };
   });
   // محاولة وقتها خلص وطالب يرجع لها: بنقفلها ونبدأ العد من تاني (لو لسه فيه محاولات)
   if (att.resumed && att.row.deadlineAt && now.getTime() > att.row.deadlineAt.getTime() + GRACE_MS) {
     await finalizeAttempt(att.row.id, "expired", att.row.deadlineAt);
     throw bad("attempt_expired", "انتهى وقت المحاولة السابقة، ابدأ من جديد", "The previous attempt expired, start again", 409);
   }
-  res.status(att.resumed ? 200 : 201).json({ attemptId: att.row.id, attempt: att.row.attempt, resumed: att.resumed, startedAt: att.row.startedAt, deadlineAt: att.row.deadlineAt, answers: att.row.answers, questions: studentQuestions(quiz, att.row.seed) });
+  res.status(att.resumed ? 200 : 201).json({ attemptId: att.row.id, attempt: att.row.attempt, resumed: att.resumed, startedAt: att.row.startedAt, deadlineAt: att.row.deadlineAt, answers: att.row.answers, lockdown: quiz.lockdown, violations: (att.row.violations as any[]).length, questions: studentQuestions({ ...quiz, questions: attemptQs(quiz.questions, att.row.drawnIds) }, att.row.seed) });
 }));
 
 async function myAttempt(req: any, id: string) {
@@ -194,7 +205,7 @@ quizzesRouter.put("/attempts/:id/answers", wrap(async (req, res) => {
   if (a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS) { await finalizeAttempt(a.id, "expired", a.deadlineAt); throw bad("attempt_expired", "انتهى وقت المحاولة", "The attempt time is over", 409); }
   // بنقبل إجابات لأسئلة الاختبار بخيارات موجودة بس
   const valid: Record<string, string> = {};
-  for (const q of a.quiz.questions) { const v = b.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
+  for (const q of attemptQs(a.quiz.questions, a.drawnIds)) { const v = b.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
   await prisma.quizAttempt.update({ where: { id: a.id }, data: { answers: { ...(a.answers as object), ...valid } } });
   res.json({ ok: true, saved: Object.keys(valid).length });
 }));
@@ -204,7 +215,7 @@ function resultOf(a: any, now = new Date()) {
   const reveal = q.showAnswers === "after_submit" || (q.showAnswers === "after_close" && (!q.closesAt || now > q.closesAt));
   return {
     attemptId: a.id, attempt: a.attempt, status: a.status, submittedAt: a.submittedAt, score: dec(a.score), maxScore: dec(a.maxScore),
-    ...(reveal ? { review: q.questions.map((x: any) => ({ id: x.id, text: x.text, options: x.options, correct: x.correct, yourAnswer: (a.answers as any)[x.id] ?? null, points: dec(x.points), earned: (a.answers as any)[x.id] === x.correct ? dec(x.points) : "0.00" })) } : { reviewAvailable: false }),
+    ...(reveal ? { review: attemptQs(q.questions, a.drawnIds).map((x: any) => ({ id: x.id, text: x.text, options: x.options, correct: x.correct, yourAnswer: (a.answers as any)[x.id] ?? null, points: dec(x.points), earned: (a.answers as any)[x.id] === x.correct ? dec(x.points) : "0.00" })) } : { reviewAvailable: false }),
   };
 }
 
@@ -216,7 +227,7 @@ quizzesRouter.post("/attempts/:id/submit", wrap(async (req, res) => {
   const expired = !!a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS;
   if (body.answers && !expired) {
     const valid: Record<string, string> = {};
-    for (const q of a.quiz.questions) { const v = body.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
+    for (const q of attemptQs(a.quiz.questions, a.drawnIds)) { const v = body.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
     await prisma.quizAttempt.update({ where: { id: a.id }, data: { answers: { ...(a.answers as object), ...valid } } });
   }
   const done = await finalizeAttempt(a.id, expired ? "expired" : "submitted", expired ? a.deadlineAt! : now);
@@ -229,8 +240,23 @@ quizzesRouter.get("/attempts/:id", wrap(async (req, res) => {
   let a = await myAttempt(req, req.params.id);
   const now = new Date();
   if (a.status === "in_progress" && a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS) { await finalizeAttempt(a.id, "expired", a.deadlineAt); a = await myAttempt(req, a.id); }
-  if (a.status === "in_progress") return res.json({ attemptId: a.id, attempt: a.attempt, status: a.status, startedAt: a.startedAt, deadlineAt: a.deadlineAt, answers: a.answers, questions: studentQuestions(a.quiz, a.seed) });
+  if (a.status === "in_progress") return res.json({ attemptId: a.id, attempt: a.attempt, status: a.status, startedAt: a.startedAt, deadlineAt: a.deadlineAt, answers: a.answers, lockdown: a.quiz.lockdown, violations: (a.violations as any[]).length, questions: studentQuestions({ ...a.quiz, questions: attemptQs(a.quiz.questions, a.drawnIds) }, a.seed) });
   res.json(resultOf(a, now));
+}));
+
+// مخالفات الوضع الآمن (خروج من ملء الشاشة، تبديل تبويب، لصق...). تسجيل ورادع، مش منع تام: المتصفح لا يضمن ده.
+const VIOLATION_KINDS = ["fullscreen_exit", "blur", "paste", "copy", "contextmenu"] as const;
+quizzesRouter.post("/attempts/:id/violations", wrap(async (req, res) => {
+  const a = await myAttempt(req, req.params.id);
+  const b = z.object({ kind: z.enum(VIOLATION_KINDS) }).parse(req.body);
+  if (!a.quiz.lockdown) throw bad("not_secure_quiz", "الاختبار ليس بالوضع الآمن", "This quiz is not in secure mode", 409);
+  if (a.status !== "in_progress") return res.json({ ok: true, count: (a.violations as any[]).length, submitted: true });
+  const list = [...(a.violations as any[]), { at: new Date().toISOString(), kind: b.kind }].slice(-200);
+  await prisma.quizAttempt.update({ where: { id: a.id }, data: { violations: list } });
+  const limit = a.quiz.autoSubmitAfter;
+  const submit = !!limit && list.length >= limit;
+  if (submit) { await finalizeAttempt(a.id, "submitted", new Date()); await audit(req, { action: "quiz_attempt.auto_submitted", targetType: "QuizAttempt", targetId: a.id, meta: { violations: list.length } }); }
+  res.json({ ok: true, count: list.length, submitted: submit });
 }));
 
 // ---------- نتائج الاختبار (المعلم) ----------
@@ -242,6 +268,6 @@ quizzesRouter.get("/quizzes/:id/results", wrap(async (req, res) => {
   for (const a of attempts) { const cur = best.get(a.studentId); if (!cur || (a.score ?? new Prisma.Decimal(0)).gt(cur.score ?? new Prisma.Decimal(0))) best.set(a.studentId, a); }
   const scores = [...best.values()].map((a) => a.score ?? new Prisma.Decimal(0));
   const sum = scores.reduce((x, y) => x.add(y), new Prisma.Decimal(0));
-  res.json({ quiz: { id: quiz.id, title: quiz.title, maxScore: total(quiz.questions).toFixed(2) }, students: [...best.values()].map((a) => ({ student: a.student, attempts: attempts.filter((x) => x.studentId === a.studentId).length, bestScore: dec(a.score), status: a.status })),
+  res.json({ quiz: { id: quiz.id, title: quiz.title, maxScore: total(quiz.questions).toFixed(2) }, students: [...best.values()].map((a) => ({ student: a.student, attempts: attempts.filter((x) => x.studentId === a.studentId).length, bestScore: dec(a.score), status: a.status, violations: attempts.filter((x) => x.studentId === a.studentId).reduce((n, x) => n + (x.violations as any[]).length, 0) })),
     stats: scores.length ? { count: scores.length, average: sum.div(scores.length).toFixed(2), min: Prisma.Decimal.min(...scores).toFixed(2), max: Prisma.Decimal.max(...scores).toFixed(2) } : null });
 }));

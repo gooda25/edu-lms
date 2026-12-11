@@ -35,6 +35,9 @@ export const SETTINGS = {
   "integration.retryMinutes": { type: "string", default: "1,5,30,120,720,1440", ar: "مدد إعادة تسليم الأحداث للمنتجات التانية (دقائق)", en: "Event delivery retry minutes", shared: true },
   "integration.timeoutSeconds": { type: "int", default: 10, min: 1, max: 60, ar: "مهلة طلب تسليم الحدث (ثانية)", en: "Event delivery timeout (s)", shared: true },
   "integration.batchSize": { type: "int", default: 50, min: 1, max: 500, ar: "عدد تسليمات الأحداث في كل دورة", en: "Event deliveries per cycle", shared: true },
+  // الإتقان (حدود المستويات بالنسبة المئوية، بتتظبط من لوحة المالك)
+  "mastery.proficientPercent": { type: "int", default: 70, min: 1, max: 100, ar: "نسبة الإتقان (متقن)", en: "Proficient percent" },
+  "mastery.developingPercent": { type: "int", default: 40, min: 0, max: 99, ar: "نسبة الاقتراب من الإتقان (في تقدّم)", en: "Developing percent" },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },

@@ -346,6 +346,7 @@ model Course {
 
   unit     Unit?     @relation(fields: [unitId], references: [id], onDelete: SetNull)
   sections Section[]
+  objectives LearningObjective[]
 
   @@unique([schoolId, code])
   @@index([orgId, schoolId])
@@ -737,6 +738,7 @@ model Assignment {
   submissionType String   @default("both") // text | file | both
   allowResubmit Boolean   @default(false)
   categoryId    String? // فئة دفتر الدرجات
+  objectiveId   String?
   publishedAt   DateTime?
   createdBy     String
   createdAt     DateTime  @default(now())
@@ -793,6 +795,12 @@ model Quiz {
   // امتى الطالب يشوف الإجابات الصح: after_submit | after_close | never
   showAnswers      String    @default("after_close")
   categoryId       String?
+  // سحب عشوائي: عدد الأسئلة اللي كل طالب بياخدها من بنك الأسئلة (null = كلها)
+  drawCount        Int?
+  // وضع الاختبار الآمن: ملء الشاشة وتسجيل الخروج منها ولصق النص. مجرد رادع وتسجيل، مش منع تام.
+  lockdown         Boolean   @default(false)
+  // بعد كذا مخالفة يتسلّم الاختبار تلقائيًا (null = تسجيل فقط)
+  autoSubmitAfter  Int?
   publishedAt      DateTime?
   createdBy        String
   createdAt        DateTime  @default(now())
@@ -814,6 +822,7 @@ model QuizQuestion {
   options  Json // [{ id, text }]
   correct  String // id الخيار الصح
   points   Decimal @db.Decimal(8, 2)
+  objectiveId String?
 
   quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
 
@@ -832,6 +841,10 @@ model QuizAttempt {
   deadlineAt  DateTime?
   submittedAt DateTime?
   answers     Json      @default("{}") // { questionId: optionId }
+  // الأسئلة اللي اتسحبت لهذه المحاولة (لو الاختبار بسحب عشوائي)
+  drawnIds    Json?
+  // مخالفات الوضع الآمن: [{ at, kind }]
+  violations  Json      @default("[]")
   score       Decimal?  @db.Decimal(8, 2)
   maxScore    Decimal?  @db.Decimal(8, 2)
   status      String    @default("in_progress") // in_progress | submitted | expired
@@ -1168,4 +1181,22 @@ model Rubric {
   updatedAt    DateTime @updatedAt
 
   @@map("rubrics")
+}
+
+// أهداف التعلّم لمقرر (كل الشُعب بتشاركها). الإتقان بيتحسب من أسئلة الاختبارات والتكليفات المربوطة بالهدف.
+model LearningObjective {
+  id          String   @id @default(uuid())
+  orgId       String
+  courseId    String
+  code        String
+  title       String
+  description String?
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, code])
+  @@index([orgId, courseId])
+  @@map("learning_objectives")
 }
