@@ -1,3 +1,4 @@
+import { bandsError, sortBands, type Band } from "../services/finalGrades";
 import { Router } from "express";
 import { z } from "zod";
 import { t } from "@lms/shared";
@@ -126,28 +127,115 @@ academicRouter.post("/sections/:id/staff", requirePermission("academic.manage"),
   res.status(201).json({ ok: true });
 }));
 
+// أول واحد في قائمة الانتظار بيتفعّل لما يبقى فيه مكان (جوه نفس الـtransaction والقفل)
+async function promoteWaitlist(tx: any, section: { id: string; capacity: number | null }) {
+  if (!section.capacity) return null;
+  const n = await tx.enrollment.count({ where: { sectionId: section.id, status: "active" } });
+  if (n >= section.capacity) return null;
+  const next = await tx.enrollment.findFirst({ where: { sectionId: section.id, status: "waitlisted" }, orderBy: { enrolledAt: "asc" } });
+  if (!next) return null;
+  await tx.enrollment.update({ where: { id: next.id }, data: { status: "active" } });
+  return next.studentId as string;
+}
+
 academicRouter.post("/sections/:id/enroll", requirePermission("academic.manage"), wrap(async (req, res) => {
   const s = await loadSection(req, req.params.id);
-  const b = z.object({ studentId: z.string() }).parse(req.body);
+  const b = z.object({ studentId: z.string(), waitlist: z.boolean().default(false) }).parse(req.body);
   const st = await prisma.studentProfile.findFirst({ where: { userId: b.studentId, orgId: req.user.orgId, schoolId: s.schoolId } });
   if (!st) throw new HttpError(400, "bad_request", "الطالب غير موجود في هذا الفرع", "Student not in this branch");
   // السعة بتتحسب داخل transaction عشان تسجيلين في نفس اللحظة ميعدّوش الحد
-  await prisma.$transaction(async (tx) => {
+  const out = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM sections WHERE id = ${s.id} FOR UPDATE`;
-    if (s.capacity) {
-      const n = await tx.enrollment.count({ where: { sectionId: s.id, status: "active" } });
-      if (n >= s.capacity) throw new HttpError(409, "section_full", "الشعبة اكتملت", "Section is full");
-    }
-    await tx.enrollment.upsert({ where: { sectionId_studentId: { sectionId: s.id, studentId: b.studentId } }, update: { status: "active" }, create: { orgId: s.orgId, schoolId: s.schoolId, sectionId: s.id, studentId: b.studentId } });
+    const cur = await tx.enrollment.findUnique({ where: { sectionId_studentId: { sectionId: s.id, studentId: b.studentId } } });
+    if (cur?.status === "active") return { status: "active" as const };
+    let full = false;
+    if (s.capacity) full = (await tx.enrollment.count({ where: { sectionId: s.id, status: "active" } })) >= s.capacity;
+    if (full && !b.waitlist) throw new HttpError(409, "section_full", "الشعبة اكتملت", "Section is full");
+    const status = full ? "waitlisted" : "active";
+    await tx.enrollment.upsert({ where: { sectionId_studentId: { sectionId: s.id, studentId: b.studentId } }, update: { status, ...(cur?.status === "waitlisted" ? {} : { enrolledAt: new Date() }) }, create: { orgId: s.orgId, schoolId: s.schoolId, sectionId: s.id, studentId: b.studentId, status } });
+    const position = status === "waitlisted" ? await tx.enrollment.count({ where: { sectionId: s.id, status: "waitlisted", enrolledAt: { lte: (await tx.enrollment.findUniqueOrThrow({ where: { sectionId_studentId: { sectionId: s.id, studentId: b.studentId } } })).enrolledAt } } }) : null;
+    return { status, position };
   });
-  res.status(201).json({ ok: true });
+  await audit(req, { action: out.status === "waitlisted" ? "enrollment.waitlisted" : "enrollment.created", schoolId: s.schoolId, targetType: "Section", targetId: s.id, meta: { studentId: b.studentId } });
+  res.status(out.status === "waitlisted" ? 202 : 201).json({ ok: true, ...out });
 }));
 
 academicRouter.post("/sections/:id/drop", requirePermission("academic.manage"), wrap(async (req, res) => {
   const s = await loadSection(req, req.params.id);
   const b = z.object({ studentId: z.string() }).parse(req.body);
-  const r = await prisma.enrollment.updateMany({ where: { sectionId: s.id, studentId: b.studentId, status: "active" }, data: { status: "dropped" } });
-  if (!r.count) throw new HttpError(404, "not_enrolled", "غير مسجّل", "Not enrolled");
+  const promoted = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM sections WHERE id = ${s.id} FOR UPDATE`;
+    const r = await tx.enrollment.updateMany({ where: { sectionId: s.id, studentId: b.studentId, status: { in: ["active", "waitlisted"] } }, data: { status: "dropped" } });
+    if (!r.count) throw new HttpError(404, "not_enrolled", "غير مسجّل", "Not enrolled");
+    return promoteWaitlist(tx, s);
+  });
+  await audit(req, { action: "enrollment.dropped", schoolId: s.schoolId, targetType: "Section", targetId: s.id, meta: { studentId: b.studentId, promoted } });
+  res.json({ ok: true, promoted });
+}));
+
+// نقل طالب بين شعبتين لنفس المقرر والترم. بيتم كله أو ولا حاجة، والسعة بتتفحص على الشعبة الجديدة.
+academicRouter.post("/sections/:id/transfer", requirePermission("academic.manage"), wrap(async (req, res) => {
+  const from = await loadSection(req, req.params.id);
+  const b = z.object({ studentId: z.string(), toSectionId: z.string() }).parse(req.body);
+  const to = await loadSection(req, b.toSectionId);
+  if (to.id === from.id || to.courseId !== from.courseId || to.termId !== from.termId || to.kind !== from.kind) throw new HttpError(400, "bad_transfer", "النقل بين شعبتين من نفس النوع لنفس المقرر والترم فقط", "Transfer only between sections of the same type, course and term");
+  const promoted = await prisma.$transaction(async (tx) => {
+    const [a, c] = [from.id, to.id].sort();
+    await tx.$queryRaw`SELECT id FROM sections WHERE id IN (${a}, ${c}) ORDER BY id FOR UPDATE`;
+    const cur = await tx.enrollment.findUnique({ where: { sectionId_studentId: { sectionId: from.id, studentId: b.studentId } } });
+    if (cur?.status !== "active") throw new HttpError(404, "not_enrolled", "غير مسجّل", "Not enrolled");
+    if (to.capacity && (await tx.enrollment.count({ where: { sectionId: to.id, status: "active" } })) >= to.capacity) throw new HttpError(409, "section_full", "الشعبة الجديدة اكتملت", "Target section is full");
+    await tx.enrollment.update({ where: { id: cur.id }, data: { status: "dropped" } });
+    await tx.enrollment.upsert({ where: { sectionId_studentId: { sectionId: to.id, studentId: b.studentId } }, update: { status: "active", enrolledAt: new Date() }, create: { orgId: to.orgId, schoolId: to.schoolId, sectionId: to.id, studentId: b.studentId } });
+    return promoteWaitlist(tx, from);
+  });
+  await audit(req, { action: "enrollment.transferred", schoolId: from.schoolId, targetType: "Section", targetId: from.id, meta: { studentId: b.studentId, to: to.id, promoted } });
+  res.json({ ok: true, promoted });
+}));
+
+// قايمة الانتظار لشعبة
+academicRouter.get("/sections/:id/waitlist", requirePermission("academic.view"), wrap(async (req, res) => {
+  const s = await loadSection(req, req.params.id);
+  const rows = await prisma.enrollment.findMany({ where: { sectionId: s.id, status: "waitlisted" }, orderBy: { enrolledAt: "asc" }, select: { studentId: true, enrolledAt: true, student: { select: { name: true } } } });
+  res.json(listOf(rows.map((r, i) => ({ studentId: r.studentId, name: r.student.name, position: i + 1, since: r.enrolledAt }))));
+}));
+
+// مقاييس الحروف: على مستوى المؤسسة. القراءة لأي حد بيشوف الأكاديمي، والتعديل لمدير المؤسسة.
+academicRouter.get("/grade-scales", requirePermission("academic.view"), wrap(async (req, res) => {
+  const rows = await prisma.gradeScale.findMany({ where: { orgId: req.user.orgId }, orderBy: { createdAt: "asc" } });
+  res.json(listOf(rows.map((r) => ({ id: r.id, name: r.name, isDefault: r.isDefault, bands: sortBands(r.bands as Band[]) }))));
+}));
+academicRouter.post("/grade-scales", requirePermission("org.manage"), wrap(async (req, res) => {
+  const b = z.object({ name: z.string().trim().min(1).max(60), bands: z.array(z.object({ min: z.number(), letter: z.string(), points: z.number() })), isDefault: z.boolean().default(false) }).parse(req.body);
+  const err = bandsError(b.bands);
+  if (err) throw new HttpError(400, "invalid_scale", err, "Invalid grade scale");
+  const row = await prisma.$transaction(async (tx) => {
+    if (b.isDefault) await tx.gradeScale.updateMany({ where: { orgId: req.user.orgId }, data: { isDefault: false } });
+    return tx.gradeScale.create({ data: { orgId: req.user.orgId, name: b.name, bands: sortBands(b.bands), isDefault: b.isDefault } });
+  });
+  await audit(req, { action: "grade_scale.created", targetType: "GradeScale", targetId: row.id });
+  res.status(201).json({ id: row.id });
+}));
+
+// المرشد الأكاديمي: ربط مرشد بطلابه (عرض فقط). المرشد والطالب لازم في نطاق المستخدم.
+academicRouter.post("/advisors", requirePermission("academic.manage"), wrap(async (req, res) => {
+  const b = z.object({ advisorId: z.string(), studentId: z.string() }).parse(req.body);
+  const schools = await scopeSchoolIds(req);
+  const [adv, st] = await Promise.all([
+    prisma.user.findFirst({ where: { id: b.advisorId, orgId: req.user.orgId, status: "active", kind: { in: ["teacher", "staff"] } }, select: { id: true } }),
+    prisma.studentProfile.findFirst({ where: { userId: b.studentId, orgId: req.user.orgId, schoolId: { in: schools } }, select: { userId: true, schoolId: true } }),
+  ]);
+  if (!adv || !st) throw new HttpError(404, "not_found", "غير موجود", "Not found");
+  await prisma.advisorLink.upsert({ where: { advisorId_studentId: { advisorId: b.advisorId, studentId: b.studentId } }, update: {}, create: { advisorId: b.advisorId, studentId: b.studentId } });
+  await audit(req, { action: "advisor.linked", schoolId: st.schoolId, targetType: "Student", targetId: b.studentId, meta: { advisorId: b.advisorId } });
+  res.status(201).json({ ok: true });
+}));
+academicRouter.delete("/advisors", requirePermission("academic.manage"), wrap(async (req, res) => {
+  const b = z.object({ advisorId: z.string(), studentId: z.string() }).parse(req.body);
+  const st = await prisma.studentProfile.findFirst({ where: { userId: b.studentId, orgId: req.user.orgId, schoolId: { in: await scopeSchoolIds(req) } }, select: { schoolId: true } });
+  if (!st) throw new HttpError(404, "not_found", "غير موجود", "Not found");
+  await prisma.advisorLink.deleteMany({ where: { advisorId: b.advisorId, studentId: b.studentId } });
+  await audit(req, { action: "advisor.unlinked", schoolId: st.schoolId, targetType: "Student", targetId: b.studentId, meta: { advisorId: b.advisorId } });
   res.json({ ok: true });
 }));
 

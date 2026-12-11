@@ -146,6 +146,22 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   console.log("OK guardian and student daily summary on /home");
   await gp.screenshot({ path: OUT + "/p3-guardian-grades-mobile.png" });
 
+  // المرحلة 5: إقفال الدرجات النهائية بحروف، والطالبة تشوف نتيجتها، والساعات المكتبية
+  await tp.click("button:has-text('الدرجات')"); await tp.waitForSelector("button:has-text('إقفال الدرجات النهائية')");
+  tp.once("dialog", (d) => d.accept()); await tp.click("button:has-text('إقفال الدرجات النهائية')");
+  await tp.waitForSelector("text=تم إقفال الدرجات النهائية"); await tp.waitForSelector("td:has-text('90.91%')");
+  const finalRow = await tp.locator("tr:has-text('منى أحمد')").last().textContent();
+  if (!/A/.test(finalRow)) throw new Error("expected letter A: " + finalRow);
+  await tp.screenshot({ path: OUT + "/p5-teacher-final-grades.png" });
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.click("button:has-text('الدرجات')");
+  await sp.waitForSelector("h3:has-text('الدرجات النهائية')"); await sp.waitForSelector("td:has-text('90.91%')");
+  await sp.screenshot({ path: OUT + "/p5-student-final-grade-mobile.png" });
+  console.log("OK final grades locked with letter A, visible to the student");
+  await tp.click("button:has-text('الإعلانات')"); await tp.waitForSelector("h3:has-text('الساعات المكتبية')");
+  await tp.fill("[aria-label='المكان']", "مكتب 12"); await tp.click("form:has([aria-label='المكان']) button.primary");
+  await tp.waitForSelector("li:has-text('مكتب 12')");
+  console.log("OK office hours added");
+
   // رابط الدعوة: الأدمن يولّده، وولي الأمر يختار كلمة سره من غير كلمة مؤقتة
   await p.goto(base + "/admin"); await p.waitForSelector("td:has-text('dad@ishraq.test')");
   await p.locator("tr:has-text('dad@ishraq.test') button:has-text('رابط دعوة')").click();

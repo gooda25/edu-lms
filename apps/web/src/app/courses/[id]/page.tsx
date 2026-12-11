@@ -3,7 +3,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Msg, TopBar } from "@/components";
 import Assignments from "@/course/Assignments";
-import { Announcements, Messages } from "@/course/Comms";
+import { Announcements, Messages, OfficeHours } from "@/course/Comms";
+import FinalGrades from "@/course/FinalGrades";
 import Content from "@/course/Content";
 import Grades from "@/course/Grades";
 import Quizzes from "@/course/Quizzes";
@@ -38,8 +39,8 @@ export default function CoursePage() {
           {tab === "content" && <Content c={c} />}
           {tab === "assignments" && <Assignments c={c} />}
           {tab === "quizzes" && <Quizzes c={c} />}
-          {tab === "grades" && <Grades c={c} />}
-          {tab === "announcements" && <Announcements c={c} />}
+          {tab === "grades" && <><Grades c={c} /><FinalGrades c={c} /></>}
+          {tab === "announcements" && <><Announcements c={c} /><OfficeHours c={c} /></>}
           {tab === "messages" && <Messages c={c} />}
         </>)}
       </main>

@@ -36,6 +36,9 @@ export async function courseAccess(req: Request, sectionId: string): Promise<Cou
   if (u.permissions.has("academic.manage")) return { section, role: "editor", childIds: [] };
   const kids = await prisma.section.findMany({ where: { parentId: section.id }, select: { id: true } });
   const staff = await prisma.sectionStaff.findMany({ where: { userId: u.id, sectionId: { in: [section.id, ...(section.parentId ? [section.parentId] : []), ...kids.map((k) => k.id)] } } });
+  // منسق المقرر: محرر على كل شعب نفس المقرر في نفس الترم
+  const coordinator = await prisma.sectionStaff.findFirst({ where: { userId: u.id, role: "coordinator", section: { orgId: u.orgId, courseId: section.courseId, termId: section.termId } } });
+  if (coordinator) return { section, role: "editor", childIds: [] };
   if (!staff.length) throw nf();
   // معيد في السكشن بس = قراءة وتصحيح. أي دور تاني على الشعبة أو أبوها = تعديل.
   const direct = staff.filter((s) => s.sectionId === section.id || s.sectionId === section.parentId);

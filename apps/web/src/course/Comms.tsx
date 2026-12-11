@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { type Ctx, fmt } from "./shared";
 
-type Ann = { id: string; title: string; body: string; pinned: boolean; createdAt: string };
+type Ann = { fromParent?: boolean; id: string; title: string; body: string; pinned: boolean; createdAt: string };
 type Thread = { id: string; subject: string; unread: boolean; lastAt: string; sectionId: string; participants: { id: string; name: string }[]; last: { preview: string } | null };
 
 export function Announcements({ c }: { c: Ctx }) {
@@ -26,11 +26,36 @@ export function Announcements({ c }: { c: Ctx }) {
       {items.length === 0 && <div className="card">{t("لا توجد إعلانات", "No announcements")}</div>}
       {items.map((a) => (
         <div className="card" key={a.id}>
-          <div className="row"><h3 style={{ margin: 0 }}>{a.pinned ? "📌 " : ""}{a.title}</h3><span className="spacer" /><small>{fmt(a.createdAt, c.locale)}</small>
-            {c.role === "editor" && <button onClick={() => confirm(t("حذف الإعلان؟", "Delete the announcement?")) && api(`/courses/announcements/${a.id}`, { method: "DELETE", locale: c.locale }).then(load).catch((x) => c.setErr(x.message))}>{t("حذف", "Delete")}</button>}</div>
+          <div className="row"><h3 style={{ margin: 0 }}>{a.pinned ? "📌 " : ""}{a.title}{a.fromParent ? ` (${t("للمقرر كله", "whole course")})` : ""}</h3><span className="spacer" /><small>{fmt(a.createdAt, c.locale)}</small>
+            {c.role === "editor" && !a.fromParent && <button onClick={() => confirm(t("حذف الإعلان؟", "Delete the announcement?")) && api(`/courses/announcements/${a.id}`, { method: "DELETE", locale: c.locale }).then(load).catch((x) => c.setErr(x.message))}>{t("حذف", "Delete")}</button>}</div>
           <p style={{ whiteSpace: "pre-wrap" }}>{a.body}</p>
         </div>))}
     </>
+  );
+}
+
+const DAYS_AR = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"], DAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export function OfficeHours({ c }: { c: Ctx }) {
+  const { t } = usePrefs();
+  const [items, setItems] = useState<{ id: string; staff: string; staffId: string; weekday: number; startTime: string; endTime: string; location: string | null }[]>([]);
+  const [f, setF] = useState({ weekday: "0", startTime: "10:00", endTime: "11:00", location: "" });
+  const load = useCallback(async () => { try { setItems((await api(`/courses/${c.sectionId}/office-hours`, { locale: c.locale })).items); } catch (x: any) { c.setErr(x.message); } }, [c]);
+  useEffect(() => { void load(); }, [load]);
+  const staff = c.role === "editor" || c.role === "grader";
+  const day = (n: number) => (c.locale === "en" ? DAYS_EN : DAYS_AR)[n];
+  return (
+    <div className="card">
+      <h3>{t("الساعات المكتبية", "Office hours")}</h3>
+      {items.length === 0 ? <p>{t("لا توجد ساعات مكتبية", "No office hours")}</p> : <ul>{items.map((o) => <li key={o.id}>{o.staff}: {day(o.weekday)} {o.startTime} - {o.endTime}{o.location ? ` (${o.location})` : ""} {staff && <button onClick={() => api(`/courses/office-hours/${o.id}`, { method: "DELETE", locale: c.locale }).then(load).catch((x) => c.setErr(x.message))}>{t("حذف", "Delete")}</button>}</li>)}</ul>}
+      {staff && (
+        <form className="row" onSubmit={(e) => { e.preventDefault(); c.setErr(null); void api(`/courses/${c.sectionId}/office-hours`, { body: { weekday: Number(f.weekday), startTime: f.startTime, endTime: f.endTime, location: f.location || undefined }, locale: c.locale }).then(() => { setF({ ...f, location: "" }); return load(); }).catch((x) => c.setErr(x.message)); }}>
+          <select aria-label={t("اليوم", "Day")} value={f.weekday} onChange={(e) => setF({ ...f, weekday: e.target.value })}>{[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{day(n)}</option>)}</select>
+          <input aria-label={t("من", "From")} type="time" value={f.startTime} onChange={(e) => setF({ ...f, startTime: e.target.value })} />
+          <input aria-label={t("إلى", "To")} type="time" value={f.endTime} onChange={(e) => setF({ ...f, endTime: e.target.value })} />
+          <input aria-label={t("المكان", "Location")} placeholder={t("المكان", "Location")} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
+          <button className="primary">{t("إضافة", "Add")}</button>
+        </form>)}
+    </div>
   );
 }
 

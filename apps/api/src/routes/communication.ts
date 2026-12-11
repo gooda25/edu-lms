@@ -20,9 +20,10 @@ announcementsRouter.use(authUser);
 announcementsRouter.get("/:sectionId/announcements", wrap(async (req, res) => {
   const ctx = await courseAccess(req, req.params.sectionId);
   const { take, skip } = paging(req, 30);
-  const where = { sectionId: ctx.section.id };
+  // إعلان المقرر كله (على الشعبة الأم) بيظهر في سكاشنها كمان
+  const where = { sectionId: { in: [ctx.section.id, ...(ctx.section.parentId ? [ctx.section.parentId] : [])] } };
   const [items, total] = await Promise.all([prisma.announcement.findMany({ where, orderBy: [{ pinned: "desc" }, { createdAt: "desc" }], take, skip }), prisma.announcement.count({ where })]);
-  res.json(listOf(items.map((a) => ({ id: a.id, title: a.title, body: a.body, pinned: a.pinned, createdAt: a.createdAt })), total));
+  res.json(listOf(items.map((a) => ({ id: a.id, title: a.title, body: a.body, pinned: a.pinned, createdAt: a.createdAt, fromParent: a.sectionId !== ctx.section.id })), total));
 }));
 
 announcementsRouter.post("/:sectionId/announcements", wrap(async (req, res) => {
@@ -174,4 +175,31 @@ calendarRouter.get("/calendar", wrap(async (req, res) => {
   }
   items.sort((a, b) => +a.at - +b.at);
   res.json(listOf(items.map((i) => ({ ...i, studentId: i.studentId })), items.length));
+}));
+
+// ---------- الساعات المكتبية ----------
+// المعلم أو المعيد بيضيف ساعاته هو، وكل اللي ليهم وصول للمقرر بيشوفوها
+export const officeHoursRouter = Router();
+officeHoursRouter.use(authUser);
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+officeHoursRouter.get("/:sectionId/office-hours", wrap(async (req, res) => {
+  const ctx = await courseAccess(req, req.params.sectionId);
+  const rows = await prisma.officeHour.findMany({ where: { sectionId: { in: [ctx.section.id, ...(ctx.section.parentId ? [ctx.section.parentId] : [])] } }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }] });
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.staffId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  res.json(listOf(rows.map((r) => ({ id: r.id, staff: names.get(r.staffId) ?? "", staffId: r.staffId, weekday: r.weekday, startTime: r.startTime, endTime: r.endTime, location: r.location }))));
+}));
+officeHoursRouter.post("/:sectionId/office-hours", wrap(async (req, res) => {
+  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor", "grader"], req);
+  const b = z.object({ weekday: z.number().int().min(0).max(6), startTime: hhmm, endTime: hhmm, location: z.string().trim().max(120).optional() }).parse(req.body);
+  if (b.endTime <= b.startTime) throw new HttpError(400, "invalid_time", "وقت النهاية لازم يكون بعد البداية", "End must be after start");
+  const r = await prisma.officeHour.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, staffId: req.user.id, weekday: b.weekday, startTime: b.startTime, endTime: b.endTime, location: b.location || null } });
+  res.status(201).json({ id: r.id });
+}));
+officeHoursRouter.delete("/office-hours/:id", wrap(async (req, res) => {
+  const r = await prisma.officeHour.findFirst({ where: { id: req.params.id, orgId: req.user.orgId } });
+  if (!r) throw nf();
+  const ctx = await courseAccess(req, r.sectionId); need(ctx, ["editor", "grader"], req);
+  if (r.staffId !== req.user.id && ctx.role !== "editor") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+  await prisma.officeHour.delete({ where: { id: r.id } });
+  res.json({ ok: true });
 }));

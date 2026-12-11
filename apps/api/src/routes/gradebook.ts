@@ -7,6 +7,7 @@ import { authUser, HttpError } from "../core/middleware";
 import { listOf } from "../core/paging";
 import { toCsv } from "../core/tabular";
 import { courseAccess, need, type CourseCtx } from "../services/courseAccess";
+import { assertNotFrozen } from "../services/finalGrades";
 import { gradebookItems, scoreMatrix, totals } from "../services/gradebook";
 
 export const gradebookRouter = Router();
@@ -24,7 +25,7 @@ gradebookRouter.get("/:sectionId/categories", wrap(async (req, res) => {
 }));
 const cat = z.object({ name: z.string().min(1).max(80), weightPercent: z.number().min(0).max(100) });
 gradebookRouter.post("/:sectionId/categories", wrap(async (req, res) => {
-  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   const b = cat.parse(req.body);
   const sum = (await prisma.gradeCategory.aggregate({ where: { sectionId: ctx.section.id }, _sum: { weightPercent: true } }))._sum.weightPercent ?? new Prisma.Decimal(0);
   if (sum.add(b.weightPercent).gt(100)) throw bad("weights_exceed_100", "مجموع الأوزان أكبر من 100", "Weights exceed 100", 409);
@@ -34,7 +35,7 @@ gradebookRouter.post("/:sectionId/categories", wrap(async (req, res) => {
 gradebookRouter.patch("/categories/:id", wrap(async (req, res) => {
   const c = await prisma.gradeCategory.findFirst({ where: { id: req.params.id, orgId: req.user.orgId } });
   if (!c) throw nf();
-  const ctx = await courseAccess(req, c.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, c.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   const b = cat.partial().parse(req.body);
   if (b.weightPercent !== undefined) {
     const others = (await prisma.gradeCategory.aggregate({ where: { sectionId: c.sectionId, id: { not: c.id } }, _sum: { weightPercent: true } }))._sum.weightPercent ?? new Prisma.Decimal(0);
@@ -46,7 +47,7 @@ gradebookRouter.patch("/categories/:id", wrap(async (req, res) => {
 gradebookRouter.delete("/categories/:id", wrap(async (req, res) => {
   const c = await prisma.gradeCategory.findFirst({ where: { id: req.params.id, orgId: req.user.orgId } });
   if (!c) throw nf();
-  const ctx = await courseAccess(req, c.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, c.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   await prisma.$transaction([
     prisma.assignment.updateMany({ where: { categoryId: c.id }, data: { categoryId: null } }),
     prisma.quiz.updateMany({ where: { categoryId: c.id }, data: { categoryId: null } }),
@@ -57,7 +58,7 @@ gradebookRouter.delete("/categories/:id", wrap(async (req, res) => {
 }));
 // ربط تكليف أو اختبار بفئة
 gradebookRouter.put("/:sectionId/items/:kind/:id/category", wrap(async (req, res) => {
-  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   const { categoryId } = z.object({ categoryId: z.string().nullable() }).parse(req.body);
   if (categoryId && !(await prisma.gradeCategory.findFirst({ where: { id: categoryId, sectionId: ctx.section.id } }))) throw bad("category_not_found", "الفئة غير موجودة", "Category not found");
   const where = { id: req.params.id, sectionId: ctx.section.id };
@@ -69,7 +70,7 @@ gradebookRouter.put("/:sectionId/items/:kind/:id/category", wrap(async (req, res
 // ---------- عناصر يدوية ----------
 const manual = z.object({ title: z.string().min(1).max(150), maxPoints: z.number().positive().max(10000), categoryId: z.string().nullable().optional(), publish: z.boolean().default(false) });
 gradebookRouter.post("/:sectionId/manual-items", wrap(async (req, res) => {
-  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, req.params.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   const b = manual.parse(req.body);
   if (b.categoryId && !(await prisma.gradeCategory.findFirst({ where: { id: b.categoryId, sectionId: ctx.section.id } }))) throw bad("category_not_found", "الفئة غير موجودة", "Category not found");
   const m = await prisma.manualGradeItem.create({ data: { orgId: ctx.section.orgId, sectionId: ctx.section.id, title: b.title, maxPoints: new Prisma.Decimal(b.maxPoints), categoryId: b.categoryId ?? null, publishedAt: b.publish ? new Date() : null } });
@@ -78,7 +79,7 @@ gradebookRouter.post("/:sectionId/manual-items", wrap(async (req, res) => {
 gradebookRouter.patch("/manual-items/:id", wrap(async (req, res) => {
   const m = await prisma.manualGradeItem.findFirst({ where: { id: req.params.id, orgId: req.user.orgId } });
   if (!m) throw nf();
-  const ctx = await courseAccess(req, m.sectionId); need(ctx, ["editor"], req);
+  const ctx = await courseAccess(req, m.sectionId); need(ctx, ["editor"], req); await assertNotFrozen(ctx.section.id);
   const b = z.object({ publish: z.boolean().optional(), title: z.string().min(1).max(150).optional() }).parse(req.body);
   await prisma.manualGradeItem.update({ where: { id: m.id }, data: { title: b.title, publishedAt: b.publish === undefined ? undefined : b.publish ? m.publishedAt ?? new Date() : null } });
   res.json({ ok: true });
@@ -86,7 +87,7 @@ gradebookRouter.patch("/manual-items/:id", wrap(async (req, res) => {
 gradebookRouter.put("/manual-items/:id/scores", wrap(async (req, res) => {
   const m = await prisma.manualGradeItem.findFirst({ where: { id: req.params.id, orgId: req.user.orgId } });
   if (!m) throw nf();
-  const ctx = await courseAccess(req, m.sectionId); need(ctx, ["editor", "grader"], req);
+  const ctx = await courseAccess(req, m.sectionId); need(ctx, ["editor", "grader"], req); await assertNotFrozen(ctx.section.id);
   const b = z.object({ scores: z.array(z.object({ studentId: z.string(), score: z.number().min(0).nullable(), feedback: z.string().max(2000).optional() })).min(1).max(1000) }).parse(req.body);
   const allowed = new Set((await visibleStudents(req, ctx)).map((s) => s.id));
   for (const s of b.scores) {

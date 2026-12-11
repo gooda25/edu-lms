@@ -1,3 +1,4 @@
+import { assertNotFrozen } from "../services/finalGrades";
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
@@ -250,7 +251,7 @@ coursesRouter.get("/assignments/:id/submissions", wrap(async (req, res) => {
 coursesRouter.post("/submissions/:id/grade", wrap(async (req, res) => {
   const sub = await prisma.submission.findFirst({ where: { id: req.params.id, orgId: req.user.orgId }, include: { assignment: true } });
   if (!sub) throw nf();
-  const ctx = await courseAccess(req, sub.assignment.sectionId); need(ctx, ["editor", "grader"], req);
+  const ctx = await courseAccess(req, sub.assignment.sectionId); need(ctx, ["editor", "grader"], req); await assertNotFrozen(sub.assignment.sectionId);
   const b = z.object({ score: z.number().min(0), feedback: z.string().max(5000).optional(), returnToStudent: z.boolean().default(false) }).parse(req.body);
   const max = sub.assignment.maxPoints;
   if (new Prisma.Decimal(b.score).gt(max)) throw bad("score_exceeds_max", `الدرجة أكبر من ${max.toFixed(2)}`, `Score exceeds ${max.toFixed(2)}`);
@@ -274,7 +275,7 @@ coursesRouter.post("/submissions/:id/grade", wrap(async (req, res) => {
 
 // تسليم كل الدرجات المصححة للطلاب دفعة واحدة
 coursesRouter.post("/assignments/:id/return", wrap(async (req, res) => {
-  const { a, ctx } = await assignmentOf(req, req.params.id, ["editor"]);
+  const { a, ctx } = await assignmentOf(req, req.params.id, ["editor"]); await assertNotFrozen(a.sectionId);
   const subs = await prisma.submission.findMany({ where: { assignmentId: a.id, gradedAt: { not: null }, returnedAt: null }, select: { id: true, studentId: true } });
   const now = new Date();
   await prisma.submission.updateMany({ where: { id: { in: subs.map((s) => s.id) } }, data: { returnedAt: now } });

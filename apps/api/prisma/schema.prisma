@@ -361,6 +361,12 @@ model Section {
   gradeCategories GradeCategory[]
   manualItems ManualGradeItem[]
   announcements Announcement[]
+  // الدرجات النهائية: لما تتقفل بتتجمّد، وأي تعديل بعدها بسبب مكتوب وبيتسجّل
+  gradesFinalizedAt DateTime?
+  gradesFinalizedBy String?
+  gradeScaleId      String?
+  finalGrades   SectionGrade[]
+  officeHours   OfficeHour[]
 
   @@unique([courseId, termId, name])
   @@index([orgId, schoolId])
@@ -918,4 +924,84 @@ model AutomationRun {
   createdAt DateTime @default(now())
 
   @@map("automation_runs")
+}
+
+// مقياس الحروف: bands = [{ min: 90, letter: "A", points: 4 }, ...] مرتبة من الأعلى. القيم من المؤسسة، مش من الكود.
+model GradeScale {
+  id        String   @id @default(uuid())
+  orgId     String
+  name      String
+  bands     Json
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, name])
+  @@map("grade_scales")
+}
+
+// الدرجة النهائية للطالب في الشعبة (بعد الإقفال). percent بـDecimal مش Float.
+model SectionGrade {
+  id          String   @id @default(uuid())
+  orgId       String
+  sectionId   String
+  studentId   String
+  percent     Decimal  @db.Decimal(6, 2)
+  letter      String
+  points      Decimal  @db.Decimal(3, 2)
+  finalizedAt DateTime @default(now())
+  finalizedBy String
+
+  section    Section               @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  amendments SectionGradeAmendment[]
+
+  @@unique([sectionId, studentId])
+  @@index([orgId, studentId])
+  @@map("section_grades")
+}
+
+// سجل تعديل الدرجة النهائية: إضافة بس، مفيش تعديل ولا حذف (trigger في الـmigration)
+model SectionGradeAmendment {
+  id             String   @id @default(uuid())
+  orgId          String
+  sectionGradeId String
+  beforePercent  Decimal  @db.Decimal(6, 2)
+  beforeLetter   String
+  afterPercent   Decimal  @db.Decimal(6, 2)
+  afterLetter    String
+  reason         String
+  amendedBy      String
+  at             DateTime @default(now())
+
+  grade SectionGrade @relation(fields: [sectionGradeId], references: [id], onDelete: Cascade)
+
+  @@index([sectionGradeId])
+  @@map("section_grade_amendments")
+}
+
+model OfficeHour {
+  id        String   @id @default(uuid())
+  orgId     String
+  sectionId String
+  staffId   String
+  weekday   Int // 0 = الأحد ... 6 = السبت
+  startTime String // HH:MM
+  endTime   String
+  location  String?
+  createdAt DateTime @default(now())
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId])
+  @@map("office_hours")
+}
+
+// المرشد الأكاديمي: عرض فقط لملخص طلابه
+model AdvisorLink {
+  advisorId String
+  studentId String
+  createdAt DateTime @default(now())
+
+  @@id([advisorId, studentId])
+  @@index([studentId])
+  @@map("advisor_links")
 }

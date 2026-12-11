@@ -87,3 +87,17 @@ meRouter.get("/children/:id/summary", wrap(async (req, res) => {
   await audit(req, { action: "student.viewed", targetType: "Student", targetId: link.studentId });
   res.json({ student: { id: link.studentId, name: link.student.name }, ...(await studentSummary(req.user.orgId, link.studentId)) });
 }));
+
+// المرشد الأكاديمي: طلابه وملخص كل واحد (عرض فقط). الاطلاع بيتسجّل في التدقيق.
+meRouter.get("/advisees", wrap(async (req, res) => {
+  const links = await prisma.advisorLink.findMany({ where: { advisorId: req.user.id }, select: { studentId: true } });
+  const us = await prisma.user.findMany({ where: { id: { in: links.map((l) => l.studentId) }, orgId: req.user.orgId, status: "active" }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  res.json(listOf(us));
+}));
+meRouter.get("/advisees/:id/summary", wrap(async (req, res) => {
+  const link = await prisma.advisorLink.findUnique({ where: { advisorId_studentId: { advisorId: req.user.id, studentId: req.params.id } } });
+  const st = link ? await prisma.user.findFirst({ where: { id: req.params.id, orgId: req.user.orgId }, select: { id: true, name: true } }) : null;
+  if (!st) throw new HttpError(404, "not_found", "غير موجود", "Not found");
+  await audit(req, { action: "student.viewed", targetType: "Student", targetId: st.id, meta: { by: "advisor" } });
+  res.json({ student: st, ...(await studentSummary(req.user.orgId, st.id)) });
+}));
