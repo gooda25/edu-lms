@@ -13,7 +13,7 @@ export const authRouter = Router();
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
 
 // المتصفح: الـrefresh في كوكي httpOnly بس (JS مش بيشوفه). تطبيقات الموبايل بتبعت x-client: native وبتاخده في الرد.
-async function issueTokens(req: any, res: any, userId: string) {
+export async function issueTokens(req: any, res: any, userId: string) {
   const refresh = randomToken();
   await prisma.refreshToken.create({
     data: { userId, tokenHash: sha256(refresh), expiresAt: new Date(Date.now() + REFRESH_TTL_DAYS * 864e5) },

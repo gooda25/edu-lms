@@ -14,6 +14,7 @@ import { gradebookRouter } from "./routes/gradebook";
 import { quizzesRouter } from "./routes/quizzes";
 import { integrationAdminRouter, integrationRouter } from "./routes/integration";
 import { promotionRouter } from "./routes/promotion";
+import { ssoRouter } from "./routes/sso";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -34,6 +35,7 @@ export function createApp() {
   app.use(cookieParser());
   app.get("/health", (_req, res) => res.json({ ok: true }));
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.use("/api/auth/sso", ssoRouter);
   app.use("/api/auth", authRouter);
   app.use("/api/notifications/callbacks", callbacksRouter); // إيصالات المزوّدين (بتوقيع المزوّد، من غير جلسة)
   app.use("/api/courses", coursesRouter);

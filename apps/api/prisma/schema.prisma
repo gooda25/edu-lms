@@ -502,6 +502,10 @@ model ProductLink {
   signingKeyEnc          String?
   // staging: الأحداث بتتخزّن بس لحد ما مدير المؤسسة يراجع المعالج ويؤكد. live: بتتطبّق.
   mode                   String   @default("live")
+  // الدخول الموحد (SMS مزوّد الهوية): عنوان المصدر ومعرّف العميل وسره المشفّر
+  oidcIssuer             String?
+  oidcClientId           String?
+  oidcClientSecretEnc    String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -1112,4 +1116,15 @@ model StudentPromotion {
   @@unique([orgId, yearId, studentId])
   @@index([orgId, yearId, outcome])
   @@map("student_promotions")
+}
+
+// تذكرة دخول موحد لمرة واحدة (60 ثانية): الـcallback بيحوّل المتصفح للصفحة بتاعتنا، والصفحة بتبدّلها بجلسة من نفس الموقع
+model SsoTicket {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@map("sso_tickets")
 }

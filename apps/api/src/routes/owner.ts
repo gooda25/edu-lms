@@ -182,7 +182,7 @@ ownerRouter.delete("/orgs/:id/demo-data", wrap(async (req, res) => {
 // ربط المؤسسة بمنتج تاني. بيتسجّل من هنا بموافقة المالك (مش من العميل) والعنوان http/https بس.
 const httpUrl = z.string().url().refine((u) => /^https?:\/\//i.test(u), "http/https only");
 ownerRouter.post("/product-links", wrap(async (req, res) => {
-  const b = z.object({ organizationId: z.string(), schoolId: z.string().nullable().optional(), product: z.enum(["sms", "maktbaty"]), externalOrganizationId: z.string().min(1), externalSchoolId: z.string().nullable().optional(), webhookUrl: httpUrl, externalLinkId: z.string().min(1).max(100).optional(), signingKey: z.string().min(32).max(200).optional(), mode: z.enum(["live", "staging"]).default("live") }).parse(req.body);
+  const b = z.object({ organizationId: z.string(), schoolId: z.string().nullable().optional(), product: z.enum(["sms", "maktbaty"]), externalOrganizationId: z.string().min(1), externalSchoolId: z.string().nullable().optional(), webhookUrl: httpUrl, externalLinkId: z.string().min(1).max(100).optional(), signingKey: z.string().min(32).max(200).optional(), oidcIssuer: httpUrl.optional(), oidcClientId: z.string().min(1).max(200).optional(), oidcClientSecret: z.string().min(8).max(300).optional(), mode: z.enum(["live", "staging"]).default("live") }).parse(req.body);
   const urlProblem = webhookUrlProblem(b.webhookUrl);
   if (urlProblem) throw new HttpError(400, "unsafe_webhook_url", "عنوان التسليم غير مسموح", "Webhook URL is not allowed");
   const org = await prisma.organization.findUnique({ where: { id: b.organizationId } });
@@ -190,16 +190,17 @@ ownerRouter.post("/product-links", wrap(async (req, res) => {
   if (b.schoolId && !(await prisma.school.findFirst({ where: { id: b.schoolId, orgId: org.id } }))) throw new HttpError(400, "school_not_in_organization", "الفرع لا يتبع المؤسسة", "School does not belong to the organization");
   const dup = await prisma.productLink.findFirst({ where: { organizationId: org.id, product: b.product, schoolId: b.schoolId ?? null } });
   if (dup) throw new HttpError(409, "link_exists", "الربط موجود بالفعل", "Link already exists");
-  const { signingKey, ...rest } = b;
+  if (b.oidcIssuer && webhookUrlProblem(b.oidcIssuer)) throw new HttpError(400, "unsafe_oidc_issuer", "عنوان مزوّد الهوية غير مسموح", "OIDC issuer is not allowed");
+  const { signingKey, oidcClientSecret, ...rest } = b;
   // مفتاح التوقيع بيتحفظ مشفّر وماينفعش يتقرا تاني (بيظهر مرة واحدة عند المنتج التاني)
-  const link = await prisma.productLink.create({ data: { ...rest, schoolId: b.schoolId ?? null, externalSchoolId: b.externalSchoolId ?? null, signingKeyEnc: signingKey ? encryptField(signingKey) : null } });
+  const link = await prisma.productLink.create({ data: { ...rest, schoolId: b.schoolId ?? null, externalSchoolId: b.externalSchoolId ?? null, signingKeyEnc: signingKey ? encryptField(signingKey) : null, oidcClientSecretEnc: oidcClientSecret ? encryptField(oidcClientSecret) : null } });
   await audit(req, { action: "product_link.created", orgId: org.id, targetType: "ProductLink", targetId: link.id, meta: { product: b.product, mode: b.mode } });
-  res.status(201).json({ ...link, signingKeyEnc: undefined, hasSigningKey: !!link.signingKeyEnc });
+  res.status(201).json({ ...link, signingKeyEnc: undefined, oidcClientSecretEnc: undefined, hasSigningKey: !!link.signingKeyEnc, hasOidc: !!link.oidcClientSecretEnc });
 }));
 ownerRouter.get("/product-links", wrap(async (req, res) => {
   const { take, skip } = paging(req, 100);
   const [items, total] = await Promise.all([prisma.productLink.findMany({ orderBy: { createdAt: "desc" }, take, skip }), prisma.productLink.count()]);
-  res.json(listOf(items.map(({ signingKeyEnc, ...l }) => ({ ...l, hasSigningKey: !!signingKeyEnc })), total));
+  res.json(listOf(items.map(({ signingKeyEnc, oidcClientSecretEnc, ...l }) => ({ ...l, hasSigningKey: !!signingKeyEnc, hasOidc: !!oidcClientSecretEnc })), total));
 }));
 ownerRouter.post("/product-links/:id/:action(pause|resume)", wrap(async (req, res) => {
   const link = await prisma.productLink.findUnique({ where: { id: req.params.id } });

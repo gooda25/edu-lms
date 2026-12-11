@@ -184,6 +184,30 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await ip.waitForSelector("text=أبنائي");
   console.log("OK invite link: guardian chose own password and logged in without temp password");
 
+  // الدخول الموحد: مزوّد هوية مزيّف (بيطبّق PKCE وسر العميل) وولي أمر من SMS مش موجود عندنا
+  const http = require("http"), crypto = require("crypto");
+  const codes = new Map(); let idpBase = "";
+  const idp = http.createServer((rq, rs) => {
+    const u = new URL(rq.url, idpBase), json = (o, st = 200) => { rs.statusCode = st; rs.setHeader("content-type", "application/json"); rs.end(JSON.stringify(o)); };
+    if (u.pathname === "/.well-known/openid-configuration") return json({ issuer: idpBase, authorization_endpoint: idpBase + "/authorize", token_endpoint: idpBase + "/oidc/token", userinfo_endpoint: idpBase + "/oidc/userinfo" });
+    if (u.pathname === "/authorize") { const code = "c" + crypto.randomUUID(); codes.set(code, { ch: u.searchParams.get("code_challenge"), ru: u.searchParams.get("redirect_uri") }); rs.statusCode = 302; rs.setHeader("location", `${u.searchParams.get("redirect_uri")}?code=${code}&state=${u.searchParams.get("state")}`); return rs.end(); }
+    if (u.pathname === "/oidc/token") { let raw = ""; rq.on("data", (c) => (raw += c)); rq.on("end", () => { const q = new URLSearchParams(raw), c = codes.get(q.get("code")); const basic = Buffer.from((rq.headers.authorization || "").replace("Basic ", ""), "base64").toString();
+      if (basic !== "lms-client:idp-secret-1" || !c || codes.delete(q.get("code")) === false || crypto.createHash("sha256").update(q.get("code_verifier") || "").digest("base64url") !== c.ch) return json({ error: "invalid_grant" }, 400); json({ access_token: "at-1", token_type: "Bearer" }); }); return; }
+    if (u.pathname === "/oidc/userinfo") return json({ sub: "sms-guardian-77", name: "ولي أمر من SMS", email: "smsdad@ishraq.test", sms_org: "sms-org-1", sms_kind: "guardian", sms_children: [] });
+    json({}, 404);
+  });
+  await new Promise((r) => idp.listen(0, "127.0.0.1", r)); idpBase = "http://127.0.0.1:" + idp.address().port;
+  const orgs = await (await owner.request.get(base + "/api/owner/panel/orgs", { headers: { "x-requested-with": "lms" } })).json();
+  const orgRow = orgs.items.find((o) => o.code === code);
+  const mk = await owner.request.post(base + "/api/owner/panel/product-links", { headers: { "x-requested-with": "lms" }, data: { organizationId: orgRow.id, product: "sms", externalOrganizationId: "sms-org-1", webhookUrl: idpBase + "/events", oidcIssuer: idpBase, oidcClientId: "lms-client", oidcClientSecret: "idp-secret-1" } });
+  if (mk.status() !== 201) throw new Error("link not created: " + mk.status() + " " + (await mk.text()));
+  const sctx2 = await browser.newContext({ viewport: { width: 390, height: 800 } }); const sso = await sctx2.newPage(); watch(sso, "sso");
+  await sso.goto(base + "/login"); await sso.fill("#org", code);
+  await sso.click("text=دخول ولي الأمر عبر SMS"); await sso.waitForURL((u) => u.pathname === "/home", { timeout: 20000 }); await sso.waitForSelector("text=أبنائي");
+  await sso.screenshot({ path: OUT + "/p6-sso-home-mobile.png" });
+  console.log("OK single sign-on: guardian from SMS signed in through the identity provider (PKCE) and landed on /home");
+  idp.close();
+
   // ملاحظات الكونسول
   if (errors.length) { console.log("CONSOLE ERRORS:\n" + errors.join("\n")); process.exitCode = 1; } else console.log("OK no console errors");
   await browser.close();
