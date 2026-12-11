@@ -20,12 +20,13 @@ button.primary { background: var(--btn-pri); color: var(--btn-pri-text); border-
 button.danger { background: var(--danger); color: var(--danger-text); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .topbar button { background: transparent; color: inherit; }
+.topbar a { color: inherit; } /* رابط الجرس جوه الهيدر ياخد لون الهيدر مش لون الروابط (تباين) */
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border); }
 .msg-ok { background: var(--success); color: var(--success-text); padding: 10px 12px; border-radius: 8px; margin: 8px 0; word-break: break-all; }
 .msg-err { background: var(--danger); color: var(--danger-text); padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
 .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.tabs button[aria-selected="true"] { background: var(--btn-pri); color: var(--btn-pri-text); }
+.tabs button[aria-selected="true"], .tabs button[aria-current], .tabs button[aria-pressed="true"] { background: var(--btn-pri-aa, var(--btn-pri)); color: var(--btn-pri-text); }
 .help { display: inline-block; position: relative; }
 .help .tip { margin-top: 6px; background: var(--warning); color: var(--warning-text); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
