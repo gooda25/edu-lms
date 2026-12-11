@@ -1,3 +1,5 @@
+import { encryptField } from "../core/crypto";
+import { webhookUrlProblem } from "../core/safeUrl";
 import { Router } from "express";
 import { z } from "zod";
 import { SYSTEM_ROLES, t } from "@lms/shared";
@@ -180,20 +182,24 @@ ownerRouter.delete("/orgs/:id/demo-data", wrap(async (req, res) => {
 // ربط المؤسسة بمنتج تاني. بيتسجّل من هنا بموافقة المالك (مش من العميل) والعنوان http/https بس.
 const httpUrl = z.string().url().refine((u) => /^https?:\/\//i.test(u), "http/https only");
 ownerRouter.post("/product-links", wrap(async (req, res) => {
-  const b = z.object({ organizationId: z.string(), schoolId: z.string().nullable().optional(), product: z.enum(["sms", "maktbaty"]), externalOrganizationId: z.string().min(1), externalSchoolId: z.string().nullable().optional(), webhookUrl: httpUrl }).parse(req.body);
+  const b = z.object({ organizationId: z.string(), schoolId: z.string().nullable().optional(), product: z.enum(["sms", "maktbaty"]), externalOrganizationId: z.string().min(1), externalSchoolId: z.string().nullable().optional(), webhookUrl: httpUrl, externalLinkId: z.string().min(1).max(100).optional(), signingKey: z.string().min(32).max(200).optional(), mode: z.enum(["live", "staging"]).default("live") }).parse(req.body);
+  const urlProblem = webhookUrlProblem(b.webhookUrl);
+  if (urlProblem) throw new HttpError(400, "unsafe_webhook_url", "عنوان التسليم غير مسموح", "Webhook URL is not allowed");
   const org = await prisma.organization.findUnique({ where: { id: b.organizationId } });
   if (!org) throw new HttpError(404, "tenant_not_found", "المؤسسة غير موجودة", "Tenant not found");
   if (b.schoolId && !(await prisma.school.findFirst({ where: { id: b.schoolId, orgId: org.id } }))) throw new HttpError(400, "school_not_in_organization", "الفرع لا يتبع المؤسسة", "School does not belong to the organization");
   const dup = await prisma.productLink.findFirst({ where: { organizationId: org.id, product: b.product, schoolId: b.schoolId ?? null } });
   if (dup) throw new HttpError(409, "link_exists", "الربط موجود بالفعل", "Link already exists");
-  const link = await prisma.productLink.create({ data: { ...b, schoolId: b.schoolId ?? null, externalSchoolId: b.externalSchoolId ?? null } });
-  await audit(req, { action: "product_link.created", orgId: org.id, targetType: "ProductLink", targetId: link.id, meta: { product: b.product } });
-  res.status(201).json(link);
+  const { signingKey, ...rest } = b;
+  // مفتاح التوقيع بيتحفظ مشفّر وماينفعش يتقرا تاني (بيظهر مرة واحدة عند المنتج التاني)
+  const link = await prisma.productLink.create({ data: { ...rest, schoolId: b.schoolId ?? null, externalSchoolId: b.externalSchoolId ?? null, signingKeyEnc: signingKey ? encryptField(signingKey) : null } });
+  await audit(req, { action: "product_link.created", orgId: org.id, targetType: "ProductLink", targetId: link.id, meta: { product: b.product, mode: b.mode } });
+  res.status(201).json({ ...link, signingKeyEnc: undefined, hasSigningKey: !!link.signingKeyEnc });
 }));
 ownerRouter.get("/product-links", wrap(async (req, res) => {
   const { take, skip } = paging(req, 100);
   const [items, total] = await Promise.all([prisma.productLink.findMany({ orderBy: { createdAt: "desc" }, take, skip }), prisma.productLink.count()]);
-  res.json(listOf(items, total));
+  res.json(listOf(items.map(({ signingKeyEnc, ...l }) => ({ ...l, hasSigningKey: !!signingKeyEnc })), total));
 }));
 ownerRouter.post("/product-links/:id/:action(pause|resume)", wrap(async (req, res) => {
   const link = await prisma.productLink.findUnique({ where: { id: req.params.id } });

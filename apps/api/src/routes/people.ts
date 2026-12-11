@@ -1,3 +1,4 @@
+import { assertNotSmsManaged } from "../services/integration/guard";
 import { Router } from "express";
 import { z } from "zod";
 import { t } from "@lms/shared";
@@ -61,6 +62,7 @@ peopleRouter.get("/students/:id", requirePermission("student.view"), wrap(async 
 
 // حالة الطالب: تخرج / نقل / انسحاب. التسجيلات المفتوحة بتتقفل معاها.
 peopleRouter.post("/students/:id/status", requirePermission("student.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   const where = await studentWhere(req);
   const b = z.object({ status: z.enum(["active", "graduated", "transferred", "withdrawn"]), reason: z.string().min(3).max(300) }).parse(req.body);
   const p = where ? await prisma.studentProfile.findFirst({ where: { AND: [where, { userId: req.params.id }] } }) : null;
@@ -80,6 +82,7 @@ peopleRouter.post("/students/:id/status", requirePermission("student.manage"), w
 
 // ترقية جماعية آخر السنة: كل طلاب صف ينتقلوا لصف تاني (الاتنين لازم في نطاقك)
 peopleRouter.post("/students/promote", requirePermission("student.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   const b = z.object({ fromUnitId: z.string(), toUnitId: z.string() }).parse(req.body);
   const ids = await scopeSchoolIds(req);
   const [from, to] = await Promise.all([

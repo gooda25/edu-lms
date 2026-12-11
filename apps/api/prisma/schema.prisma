@@ -267,9 +267,12 @@ model AcademicYear {
   startsOn  DateTime @db.Date
   endsOn    DateTime @db.Date
   isCurrent Boolean  @default(false)
+  source     String  @default("local")
+  externalId String?
   terms     Term[]
 
   @@unique([orgId, name])
+  @@index([orgId, externalId])
   @@map("academic_years")
 }
 
@@ -280,12 +283,15 @@ model Term {
   name     String
   startsOn DateTime @db.Date
   endsOn   DateTime @db.Date
+  source     String  @default("local")
+  externalId String?
 
   year     AcademicYear @relation(fields: [yearId], references: [id], onDelete: Cascade)
   sections Section[]
 
   @@unique([yearId, name])
   @@index([orgId])
+  @@index([orgId, externalId])
   @@map("terms")
 }
 
@@ -299,6 +305,7 @@ model Unit {
   name       String
   code       String?
   sortOrder  Int     @default(0)
+  gradeLevel Int? // رقم الصف على السلم الموحد 1..20 (المدرسة 1..12 والجامعة رقم الفرقة)
   source     String  @default("local")
   externalId String?
 
@@ -310,6 +317,7 @@ model Unit {
 
   @@unique([schoolId, parentId, name])
   @@index([orgId, schoolId])
+  @@index([orgId, externalId])
   @@map("units")
 }
 
@@ -487,6 +495,11 @@ model ProductLink {
   status                 String   @default("active") // active | paused
   webhookUrl             String
   createdAt              DateTime @default(now())
+  // معرّف الربط عند المنتج التاني (هيدر x-edu-link) ومفتاح التوقيع المشفّر (بيظهر مرة واحدة هناك)
+  externalLinkId         String?
+  signingKeyEnc          String?
+  // staging: الأحداث بتتخزّن بس لحد ما مدير المؤسسة يراجع المعالج ويؤكد. live: بتتطبّق.
+  mode                   String   @default("live")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -1004,4 +1017,76 @@ model AdvisorLink {
   @@id([advisorId, studentId])
   @@index([studentId])
   @@map("advisor_links")
+}
+
+// ====== المرحلة 6: التكامل مع SMS ======
+// الأحداث الواردة: المفتاح (linkId, eventId) بيمنع التكرار. pending = ناقصها أب أو طالب لسه ما وصلش، وبتتعاد.
+model IntegrationInbox {
+  id         String    @id @default(uuid())
+  orgId      String
+  linkId     String
+  eventId    String
+  type       String
+  occurredAt DateTime
+  payload    Json
+  status     String    @default("received") // received | applied | pending | failed
+  attempts   Int       @default(0)
+  lastError  String?
+  receivedAt DateTime  @default(now())
+  appliedAt  DateTime?
+
+  @@unique([linkId, eventId])
+  @@index([orgId, status])
+  @@map("integration_inbox")
+}
+
+// الأحداث الصادرة: طابور بإعادة محاولة. dead = رفضها المستقبِل رفض نهائي ومحتاجة تدخل مدير المؤسسة.
+model IntegrationOutbox {
+  id            String    @id @default(uuid())
+  orgId         String
+  linkId        String
+  eventId       String    @unique
+  type          String
+  payload       Json
+  status        String    @default("pending") // pending | sending | sent | dead
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  claimedAt     DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([orgId, status])
+  @@map("integration_outbox")
+}
+
+// الحضور (من SMS) للقراءة. الشعبة معرّفها الخارجي لأن الفصل في SMS هو وحدة عندنا.
+model AttendanceRecord {
+  id                String   @id @default(uuid())
+  orgId             String
+  classExternalId   String
+  studentId         String
+  date              DateTime @db.Date
+  status            String // present | absent | late | excused
+  recordedAt        DateTime @default(now())
+
+  @@unique([classExternalId, studentId, date])
+  @@index([orgId, studentId, date])
+  @@map("attendance_records")
+}
+
+// معالج الترحيل من محلي إلى SMS: لقطة اللي اتربط عشان نقدر نتراجع
+model IntegrationMigration {
+  id          String    @id @default(uuid())
+  orgId       String
+  linkId      String
+  status      String    @default("committed") // committed | reverted
+  matched     Json // [{ userId, externalId, previousSource }]
+  createdAt   DateTime  @default(now())
+  revertedAt  DateTime?
+  createdBy   String
+
+  @@index([orgId, linkId])
+  @@map("integration_migrations")
 }

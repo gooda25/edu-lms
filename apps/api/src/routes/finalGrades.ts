@@ -9,6 +9,7 @@ import { toCsv } from "../core/tabular";
 import { courseAccess, need } from "../services/courseAccess";
 import { gradeFor, scaleFor } from "../services/finalGrades";
 import { gradebookItems, scoreMatrix, totals } from "../services/gradebook";
+import { emitFinalGrades } from "../services/integration/events";
 
 export const finalGradesRouter = Router();
 finalGradesRouter.use(authUser);
@@ -66,6 +67,8 @@ finalGradesRouter.post("/:sectionId/finalize", wrap(async (req, res) => {
     await tx.sectionGrade.createMany({ data: rows.map((r) => { const g = gradeFor(scale.bands, r.pct); return { orgId: ctx.section.orgId, sectionId: ctx.section.id, studentId: r.s.id, percent: r.pct, letter: g.letter, points: g.points, finalizedAt: now, finalizedBy: req.user.id }; }) });
   });
   await audit(req, { action: "section.grades_finalized", schoolId: ctx.section.schoolId, targetType: "Section", targetId: ctx.section.id, meta: { students: rows.length, ungraded: pending, scale: scale.name } });
+  // نبلّغ SMS بالدرجات النهائية (بمعرّف الطالب عندهم). فشل التبليغ مبيمنعش الإقفال، والطابور بيعيد.
+  await emitFinalGrades(ctx.section.orgId, ctx.section, await prisma.sectionGrade.findMany({ where: { sectionId: ctx.section.id }, select: { id: true, studentId: true, percent: true, letter: true } }), now).catch((e) => console.error("[integration] final grades", e));
   res.json({ ok: true, result: { students: rows.length, ungraded: pending } });
 }));
 
@@ -97,6 +100,7 @@ finalGradesRouter.post("/:sectionId/final-grades/:studentId/amend", wrap(async (
     prisma.sectionGrade.update({ where: { id: g.id }, data: { percent: after, letter: na.letter, points: na.points } }),
   ]);
   await audit(req, { action: "section.grade_amended", schoolId: ctx.section.schoolId, targetType: "SectionGrade", targetId: g.id, meta: { from: g.percent.toFixed(2), to: after.toFixed(2) } });
+  await emitFinalGrades(ctx.section.orgId, ctx.section, [{ id: g.id, studentId: g.studentId, percent: after, letter: na.letter }]).catch((e) => console.error("[integration] amend grade", e));
   res.json({ ok: true, result: { percent: after.toFixed(2), letter: na.letter, points: na.points.toFixed(2) } });
 }));
 finalGradesRouter.get("/:sectionId/final-grades/:studentId/amendments", wrap(async (req, res) => {

@@ -12,6 +12,7 @@ import { announcementsRouter, calendarRouter, inboxRouter, officeHoursRouter, th
 import { finalGradesRouter } from "./routes/finalGrades";
 import { gradebookRouter } from "./routes/gradebook";
 import { quizzesRouter } from "./routes/quizzes";
+import { integrationAdminRouter, integrationRouter } from "./routes/integration";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -47,6 +48,8 @@ export function createApp() {
   app.use("/api/files", filesRouter);
   app.use("/api/admin/academic", academicRouter);
   app.use("/api/admin/people", peopleRouter);
+  app.use("/api/integration/v1", integrationRouter);
+  app.use("/api/admin/integration", integrationAdminRouter);
   app.use("/api/admin/import", importRouter);
   app.use("/api/admin/notifications", adminNotificationsRouter);
   app.use("/api/me", myNotificationsRouter);

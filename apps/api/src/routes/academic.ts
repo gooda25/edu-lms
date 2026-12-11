@@ -1,3 +1,4 @@
+import { assertNotSmsManaged } from "../services/integration/guard";
 import { bandsError, sortBands, type Band } from "../services/finalGrades";
 import { Router } from "express";
 import { z } from "zod";
@@ -24,6 +25,7 @@ academicRouter.get("/years", requirePermission("academic.view"), wrap(async (req
 }));
 
 academicRouter.post("/years", requirePermission("academic.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   if (req.user.schoolId) throw new HttpError(403, "organization_admin_only", "مدير مؤسسة فقط", "Organization admin only");
   const b = z.object({ name: z.string().min(2), startsOn: date, endsOn: date, isCurrent: z.boolean().default(false) }).parse(req.body);
   if (b.endsOn <= b.startsOn) throw new HttpError(400, "bad_request", "نهاية السنة قبل بدايتها", "End is before start");
@@ -36,6 +38,7 @@ academicRouter.post("/years", requirePermission("academic.manage"), wrap(async (
 }));
 
 academicRouter.post("/terms", requirePermission("academic.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   if (req.user.schoolId) throw new HttpError(403, "organization_admin_only", "مدير مؤسسة فقط", "Organization admin only");
   const b = z.object({ yearId: z.string(), name: z.string().min(1), startsOn: date, endsOn: date }).parse(req.body);
   const y = await prisma.academicYear.findFirst({ where: { id: b.yearId, orgId: req.user.orgId } });
@@ -53,6 +56,7 @@ academicRouter.get("/units", requirePermission("academic.view"), wrap(async (req
 }));
 
 academicRouter.post("/units", requirePermission("academic.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   const b = z.object({ schoolId: z.string().optional(), parentId: z.string().nullable().optional(), kind: z.enum(["stage", "grade", "faculty", "department", "program", "level"]), name: z.string().min(1).max(120), code: z.string().max(30).optional(), sortOrder: z.number().int().optional() }).parse(req.body);
   const schoolId = await resolveSchoolId(req, b.schoolId);
   if (b.parentId) {
@@ -246,6 +250,7 @@ academicRouter.get("/presets", requirePermission("academic.manage"), wrap(async 
 }));
 
 academicRouter.post("/units/from-preset", requirePermission("academic.manage"), wrap(async (req, res) => {
+  await assertNotSmsManaged(req.user.orgId);
   const b = z.object({ schoolId: z.string().optional(), preset: z.string() }).parse(req.body);
   const schoolId = await resolveSchoolId(req, b.schoolId);
   const s = await prisma.platformSetting.findUnique({ where: { key: "academic.presets" } });

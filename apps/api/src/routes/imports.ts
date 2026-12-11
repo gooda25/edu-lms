@@ -1,3 +1,4 @@
+import { assertNotSmsManaged } from "../services/integration/guard";
 import { Router, type Request } from "express";
 import { t } from "@lms/shared";
 import { audit } from "../core/audit";
@@ -29,6 +30,7 @@ importRouter.get("/:kind/template.csv", requirePermission("student.import"), wra
 
 // preview: بيتحقق ويرجّع الأخطاء برقم الصف ومن غير أي حفظ. commit: كله أو لا شيء، ويرجّع كلمات المرور مرة واحدة.
 importRouter.post("/:kind", requirePermission("student.import"), wrap(async (req, res) => {
+  if (req.params.kind === "students") await assertNotSmsManaged(req.user.orgId);
   const kind = kindOf(req);
   const mode = req.query.mode === "commit" ? "commit" : "preview";
   const schoolId = await resolveSchoolId(req, req.query.schoolId as string | undefined);

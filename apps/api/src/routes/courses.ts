@@ -1,4 +1,5 @@
 import { assertNotFrozen } from "../services/finalGrades";
+import { emitAssignmentGrades } from "../services/integration/events";
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
@@ -267,6 +268,7 @@ coursesRouter.post("/submissions/:id/grade", wrap(async (req, res) => {
   await prisma.submission.update({ where: { id: sub.id }, data: { rawScore: raw, score: final, feedback: b.feedback ?? null, gradedBy: req.user.id, gradedAt: now, returnedAt: b.returnToStudent ? now : sub.returnedAt } });
   await audit(req, { action: "submission.graded", schoolId: ctx.section.schoolId, targetType: "Submission", targetId: sub.id, meta: { score: final.toFixed(2), late: sub.late, returned: b.returnToStudent } });
   if (b.returnToStudent && !sub.returnedAt) {
+    await emitAssignmentGrades(sub.orgId, ctx.section, sub.assignment, [{ id: sub.id, studentId: sub.studentId, score: final }], now).catch((e) => console.error("[integration] assignment grade", e));
     const to = await sectionRecipients(sub.orgId, ctx.section.id, "both", [sub.studentId]);
     if (to.length) await notify({ orgId: sub.orgId, recipients: to, type: "submission.graded", category: "academic", title: "تم تصحيح التكليف", body: sub.assignment.title, data: { sectionId: ctx.section.id } });
   }
@@ -276,9 +278,10 @@ coursesRouter.post("/submissions/:id/grade", wrap(async (req, res) => {
 // تسليم كل الدرجات المصححة للطلاب دفعة واحدة
 coursesRouter.post("/assignments/:id/return", wrap(async (req, res) => {
   const { a, ctx } = await assignmentOf(req, req.params.id, ["editor"]); await assertNotFrozen(a.sectionId);
-  const subs = await prisma.submission.findMany({ where: { assignmentId: a.id, gradedAt: { not: null }, returnedAt: null }, select: { id: true, studentId: true } });
+  const subs = await prisma.submission.findMany({ where: { assignmentId: a.id, gradedAt: { not: null }, returnedAt: null }, select: { id: true, studentId: true, score: true } });
   const now = new Date();
   await prisma.submission.updateMany({ where: { id: { in: subs.map((s) => s.id) } }, data: { returnedAt: now } });
+  await emitAssignmentGrades(a.orgId, ctx.section, a, subs, now).catch((e) => console.error("[integration] assignment grades", e));
   const to = subs.length ? await sectionRecipients(a.orgId, ctx.section.id, "both", subs.map((s) => s.studentId)) : [];
   if (to.length) await notify({ orgId: a.orgId, recipients: to, type: "submission.graded", category: "academic", title: "تم تصحيح التكليف", body: a.title, data: { sectionId: ctx.section.id } });
   res.json({ ok: true, result: { returned: subs.length } });
