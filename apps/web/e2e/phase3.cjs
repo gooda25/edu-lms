@@ -125,7 +125,7 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
 
   // الطالبة: ترى درجتها
   await sp.click("button:has-text('الدرجات')"); await sp.waitForSelector("text=واجب الكسور");
-  const mine = await sp.locator(".card").last().textContent();
+  const mine = await sp.locator(".card:has-text('واجب الكسور')").first().textContent();
   if (!/9/.test(mine)) throw new Error("student does not see grade: " + mine);
   console.log("OK student sees released grade");
 
