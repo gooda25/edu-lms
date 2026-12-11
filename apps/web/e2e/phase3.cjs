@@ -137,6 +137,13 @@ const w = (name, text) => { const p = path.join(tmp, name); fs.writeFileSync(p, 
   await gp.goto(base + "/courses"); await gp.click("text=الرياضيات"); await gp.click("button:has-text('الدرجات')");
   await gp.waitForSelector("text=واجب الكسور");
   console.log("OK guardian sees child's grades after consent");
+  // الملخص اليومي في صفحة ولي الأمر والطالب
+  await gp.goto(base + "/home"); await gp.waitForSelector("h3:has-text('آخر الدرجات')");
+  const gsum = await gp.locator("main").innerText();
+  if (!/واجب الكسور/.test(gsum) || !/منى أحمد/.test(gsum)) throw new Error("guardian summary missing: " + gsum.slice(0, 300));
+  await gp.screenshot({ path: OUT + "/p4-guardian-home-mobile.png" });
+  await sp.goto(base + "/home"); await sp.waitForSelector("h3:has-text('آخر الدرجات')");
+  console.log("OK guardian and student daily summary on /home");
   await gp.screenshot({ path: OUT + "/p3-guardian-grades-mobile.png" });
 
   // ملاحظات الكونسول

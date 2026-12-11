@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { HelpTip, Msg, TopBar } from "@/components";
 import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
+import SummaryView from "@/course/SummaryView";
 import { useUserSession } from "@/lib/useUserSession";
 
 type Kid = { id: string; name: string; relation: string; consentRequired: boolean; communicationsConsent: boolean; unit: string | null };
@@ -16,11 +17,18 @@ export default function Home() {
   const [detail, setDetail] = useState<KidDetail | null>(null);
   const [self, setSelf] = useState<{ name: string; studentNo: string; unit: string | null; sections: { id: string; name: string; course: string; term: string }[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [badges, setBadges] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     if (!me) return;
     try {
-      if (me.kind === "guardian") setKids((await api("/me/children", { locale })).items);
+      if (me.kind === "guardian") {
+        const ch: Kid[] = (await api("/me/children", { locale })).items; setKids(ch);
+        const ov = (await api("/me/overview", { locale })).items as { id: string; overdue: number }[];
+        setBadges(Object.fromEntries(ov.map((o) => [o.id, o.overdue])));
+        setSel((cur) => (cur && ch.some((k) => k.id === cur && !k.consentRequired) ? cur : ch.find((k) => !k.consentRequired)?.id ?? null));
+      }
       else if (me.kind === "student") setSelf(await api("/me/profile", { locale }));
     } catch (x: any) { setErr(x.message); }
   }, [me, locale]);
@@ -40,6 +48,14 @@ export default function Home() {
       <main className="container">
         <p><a href="/courses"><button className="primary">{t("المقررات", "Courses")}</button></a></p>
         <Msg err={err} />
+        {me.kind === "guardian" && kids.some((k) => !k.consentRequired) && (<>
+          <nav className="tabs" aria-label={t("الأبناء", "Children")}>
+            {kids.filter((k) => !k.consentRequired).map((k) => (
+              <button key={k.id} aria-selected={sel === k.id} aria-current={sel === k.id ? "true" : undefined} onClick={() => setSel(k.id)}>{k.name}{badges[k.id] ? ` (${badges[k.id]})` : ""}</button>))}
+          </nav>
+          {sel && <SummaryView path={`/me/children/${sel}/summary`} locale={locale} onError={setErr} />}
+        </>)}
+        {me.kind === "student" && <SummaryView path="/me/summary" locale={locale} onError={setErr} />}
         {me.kind === "guardian" && kids.map((k) => (
           <div className="card" key={k.id}>
             <h3>{k.name}</h3>

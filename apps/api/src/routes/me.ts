@@ -5,6 +5,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError } from "../core/middleware";
 import { listOf } from "../core/paging";
+import { studentSummary } from "../services/summary";
 import { setConsent } from "./people";
 
 // واجهة ولي الأمر والطالب: بيانات الأبناء (أو بيانات نفسه) بعد الموافقة
@@ -57,4 +58,32 @@ meRouter.get("/profile", wrap(async (req, res) => {
   const p = await prisma.studentProfile.findUnique({ where: { userId: req.user.id }, include: { user: { select: { name: true } }, unit: true } });
   const sections = await prisma.enrollment.findMany({ where: { studentId: req.user.id, status: "active" }, include: { section: { include: { course: true, term: true } } } });
   res.json({ name: p?.user.name, studentNo: p?.studentNo, unit: p?.unit?.name ?? null, sections: sections.map((e) => ({ id: e.sectionId, name: e.section.name, course: e.section.course.name, term: e.section.term.name })) });
+}));
+
+// ملخص الطالب لنفسه
+meRouter.get("/summary", wrap(async (req, res) => {
+  if (req.user.kind !== "student") throw new HttpError(403, "students_only", "للطلاب فقط", "Students only");
+  res.json(await studentSummary(req.user.orgId, req.user.id));
+}));
+
+// ملخص كل الأبناء الموافَق عليهم (للتبديل السريع بينهم) من غير طلب لكل ابن
+meRouter.get("/overview", wrap(async (req, res) => {
+  if (req.user.kind !== "guardian") throw new HttpError(403, "guardians_only", "لأولياء الأمور فقط", "Guardians only");
+  const ok = await prisma.consent.findMany({ where: { guardianId: req.user.id, kind: "data_processing", withdrawnAt: null }, select: { studentId: true } });
+  const links = await prisma.guardianLink.findMany({ where: { guardianId: req.user.id, studentId: { in: ok.map((c) => c.studentId) } }, include: { student: { select: { name: true } } } });
+  const items = await Promise.all(links.map(async (l) => {
+    const s = await studentSummary(req.user.orgId, l.studentId);
+    return { id: l.studentId, name: l.student.name, overdue: s.overdue.length, upcoming: s.upcoming.length, recentGrades: s.recentGrades.length };
+  }));
+  res.json(listOf(items));
+}));
+
+meRouter.get("/children/:id/summary", wrap(async (req, res) => {
+  if (req.user.kind !== "guardian") throw new HttpError(403, "guardians_only", "لأولياء الأمور فقط", "Guardians only");
+  const link = await prisma.guardianLink.findUnique({ where: { guardianId_studentId: { guardianId: req.user.id, studentId: req.params.id } }, include: { student: { select: { name: true } } } });
+  if (!link) throw new HttpError(404, "not_found", "غير موجود", "Not found");
+  const ok = await prisma.consent.findFirst({ where: { guardianId: req.user.id, studentId: link.studentId, kind: "data_processing", withdrawnAt: null } });
+  if (!ok) throw new HttpError(403, "consent_required", "الموافقة على معالجة البيانات مطلوبة", "Consent required");
+  await audit(req, { action: "student.viewed", targetType: "Student", targetId: link.studentId });
+  res.json({ student: { id: link.studentId, name: link.student.name }, ...(await studentSummary(req.user.orgId, link.studentId)) });
 }));
