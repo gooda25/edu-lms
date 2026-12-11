@@ -8,6 +8,7 @@ export function sniffType(buf: Buffer, filename = ""): Sniffed | null {
   if (h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff) return { mime: "image/jpeg", family: "image" };
   if (h.subarray(4, 8).toString("latin1") === "ftyp") return { mime: "video/mp4", family: "video" }; // mp4 وmov
   if (h[0] === 0x1a && h[1] === 0x45 && h[2] === 0xdf && h[3] === 0xa3) return { mime: "video/webm", family: "video" };
+  if (h.subarray(0, 4).toString("latin1") === "OggS") return { mime: "audio/ogg", family: "audio" };
   if (h.subarray(0, 3).toString("latin1") === "ID3" || (h[0] === 0xff && (h[1]! & 0xe0) === 0xe0)) return { mime: "audio/mpeg", family: "audio" };
   // docx/pptx/xlsx = zip. بنقبلها بس لو الامتداد أوفيس وفيها [Content_Types].xml في الأول
   if (h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04 && /\.(docx|pptx|xlsx)$/i.test(filename) && buf.subarray(0, 512).includes("[Content_Types].xml"))

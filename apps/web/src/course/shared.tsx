@@ -18,8 +18,9 @@ export function FileView({ fileId, kind, locale }: { fileId: string; kind: strin
   const [url, setUrl] = useState<string | null>(null);
   const [mime, setMime] = useState("");
   const load = async () => { const l = await api(`/files/${fileId}/link`, { locale }); setUrl(l.url); setMime(l.mime); };
-  if (!url) return <button onClick={load}>{kind === "video" ? t("تشغيل الفيديو", "Play video") : t("فتح الملف", "Open file")}</button>;
+  if (!url) return <button onClick={load}>{kind === "video" ? t("تشغيل الفيديو", "Play video") : kind === "audio" ? t("تشغيل التعليق الصوتي", "Play voice feedback") : t("فتح الملف", "Open file")}</button>;
   if (mime.startsWith("video/")) return <video src={url} controls style={{ width: "100%", maxWidth: 640 }} />;
+  if (mime.startsWith("audio/")) return <audio src={url} controls style={{ width: "100%", maxWidth: 420 }} />;
   return <a href={url} target="_blank" rel="noopener noreferrer">{t("تنزيل أو عرض", "Download or view")}</a>;
 }
 

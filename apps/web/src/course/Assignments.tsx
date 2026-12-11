@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { HelpTip } from "@/components";
 import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { uploadChunked } from "@/lib/upload";
+import { RubricEditor, RubricGrader, RubricResult } from "./Rubric";
 import { type Ctx, fmt, isStaff, openFile } from "./shared";
 
 type A = { id: string; title: string; instructions: string | null; dueAt: string | null; maxPoints: string; submissionType: string; allowLate: boolean; allowResubmit: boolean; published: boolean; submissionCount?: number; mySubmission?: { attempt: number; submittedAt: string; late: boolean; graded: boolean; score: string | null } | null };
@@ -68,12 +69,14 @@ export default function Assignments({ c }: { c: Ctx }) {
           {c.role === "student" && a.mySubmission && <p>{a.mySubmission.graded ? t(`الدرجة: ${a.mySubmission.score}`, `Grade: ${a.mySubmission.score}`) : t("تم التسليم", "Submitted")}{a.mySubmission.late ? ` (${t("متأخر", "late")})` : ""}</p>}
           {isStaff(c.role) && <p>{t(`التسليمات: ${a.submissionCount ?? 0}`, `Submissions: ${a.submissionCount ?? 0}`)}</p>}
           {open === a.id && <p style={{ whiteSpace: "pre-wrap" }}>{a.instructions}</p>}
+          {open === a.id && editor && <RubricEditor c={c} assignmentId={a.id} />}
 
           {open === a.id && c.role === "student" && mine && (<>
             {mine.submissions.map((s: any) => <div key={s.id} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
               <b>{t(`المحاولة ${s.attempt}`, `Attempt ${s.attempt}`)}</b> {fmt(s.submittedAt, c.locale)}{s.late ? ` (${t("متأخر", "late")})` : ""}
               <p style={{ whiteSpace: "pre-wrap" }}>{s.text}</p>
-              {s.score !== undefined && <p><b>{t("الدرجة", "Grade")}: {s.score}</b> {s.feedback}</p>}</div>)}
+              {s.score !== undefined && <p><b>{t("الدرجة", "Grade")}: {s.score}</b> {s.feedback}</p>}
+              {s.score !== undefined && <RubricResult c={c} assignmentId={a.id} scores={s.rubricScores ?? null} audioId={s.feedbackAudioId ?? null} />}</div>)}
             {(mine.submissions.length === 0 || a.allowResubmit) && (
               <form onSubmit={(e) => { e.preventDefault(); void submit(a); }}>
                 {a.submissionType !== "file" && <><label htmlFor="st">{t("إجابتك", "Your answer")}</label><textarea id="st" rows={4} value={sub.text} onChange={(e) => setSub({ text: e.target.value })} /></>}
@@ -86,11 +89,12 @@ export default function Assignments({ c }: { c: Ctx }) {
             <div className="table-wrap"><table><thead><tr><th>{t("الطالب", "Student")}</th><th>{t("التسليم", "Submission")}</th><th>{t("الدرجة", "Grade")}</th><th /></tr></thead><tbody>
               {subs.submissions.map((s) => {
                 const g = grade[s.id] ?? { score: s.score ?? "", feedback: s.feedback ?? "" };
-                return (<tr key={s.id}><td>{s.student.name}{s.late ? ` (${t("متأخر", "late")})` : ""}</td>
+                return (<Fragment key={s.id}><tr><td>{s.student.name}{s.late ? ` (${t("متأخر", "late")})` : ""}</td>
                   <td><div style={{ whiteSpace: "pre-wrap" }}>{s.text}</div>{s.fileIds.map((id) => <div key={id}><button onClick={() => openFile(id, c.locale).catch((x) => c.setErr(x.message))}>{t("ملف", "File")}</button></div>)}</td>
                   <td><div className="row"><input aria-label={t("الدرجة", "Grade")} style={{ width: 80 }} inputMode="decimal" value={g.score} onChange={(e) => setGrade({ ...grade, [s.id]: { ...g, score: e.target.value } })} />
                     <input aria-label={t("تعليق", "Feedback")} placeholder={t("تعليق", "Feedback")} value={g.feedback} onChange={(e) => setGrade({ ...grade, [s.id]: { ...g, feedback: e.target.value } })} /></div></td>
-                  <td><button className="primary" onClick={() => run(async () => { await api(`/courses/submissions/${s.id}/grade`, { body: { score: Number(g.score), feedback: g.feedback || undefined, returnToStudent: true }, locale: c.locale }); c.setOk(t("تم التصحيح والتسليم للطالب", "Graded and returned")); await show(a); })}>{t("تصحيح وتسليم", "Grade and return")}</button></td></tr>);
+                  <td><button className="primary" onClick={() => run(async () => { await api(`/courses/submissions/${s.id}/grade`, { body: { score: Number(g.score), feedback: g.feedback || undefined, returnToStudent: true }, locale: c.locale }); c.setOk(t("تم التصحيح والتسليم للطالب", "Graded and returned")); await show(a); })}>{t("تصحيح وتسليم", "Grade and return")}</button></td></tr>
+                  <tr><td colSpan={4}><details><summary>{t("تصحيح بالرُبريك وتعليق صوتي", "Grade with rubric and voice feedback")}</summary><RubricGrader c={c} assignmentId={a.id} submissionId={s.id} onDone={() => show(a)} /></details></td></tr></Fragment>);
               })}
               {subs.missing.map((m) => <tr key={m.id}><td>{m.name}</td><td colSpan={3}>{t("لم يسلّم", "Not submitted")}</td></tr>)}
             </tbody></table></div>

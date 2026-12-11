@@ -17,10 +17,11 @@ export const uploadsRouter = Router();
 uploadsRouter.use(authUser);
 
 uploadsRouter.post("/", wrap(async (req, res) => {
-  const b = z.object({ filename: z.string().min(1).max(200), size: z.number().int().positive(), purpose: z.enum(["lesson", "submission"]), sectionId: z.string() }).parse(req.body);
+  const b = z.object({ filename: z.string().min(1).max(200), size: z.number().int().positive(), purpose: z.enum(["lesson", "submission", "feedback"]), sectionId: z.string() }).parse(req.body);
   const ctx = await courseAccess(req, b.sectionId);
   // الدرس: المحرر بس. التسليم: الطالب بس (التسليم نفسه بيتفحص عند الإرسال).
   if (b.purpose === "lesson" && ctx.role !== "editor") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
+  if (b.purpose === "feedback" && ctx.role !== "editor" && ctx.role !== "grader") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
   if (b.purpose === "submission" && ctx.role !== "student") throw new HttpError(403, "permission_denied", "ليس لديك صلاحية", "Permission denied");
   const lim = (await limitsMb())[b.purpose];
   if (b.size > lim * 1024 * 1024) throw new HttpError(413, "file_too_large", `الحد الأقصى ${lim} ميجا`, `Maximum size is ${lim} MB`);
@@ -119,6 +120,14 @@ export async function canReadFile(req: Request, f: { id: string; schoolId: strin
   for (const s of await prisma.submission.findMany({ where: { fileIds: { has: f.id } }, select: { assignment: { select: { sectionId: true } }, studentId: true } })) {
     if (s.studentId === u.id) return true;
     try { const ctx = await courseAccess(req, s.assignment.sectionId); if (ctx.role === "editor" || ctx.role === "grader") return true; if (ctx.role === "guardian" && ctx.childIds.includes(s.studentId)) return true; } catch { /* */ }
+  }
+  // التعليق الصوتي على تسليم: الطالب (بعد تسليم الدرجة له) وولي الأمر بموافقته، والمعلمين في الشعبة
+  for (const s of await prisma.submission.findMany({ where: { feedbackAudioId: f.id }, select: { assignment: { select: { sectionId: true } }, studentId: true, returnedAt: true } })) {
+    try {
+      const ctx = await courseAccess(req, s.assignment.sectionId);
+      if (ctx.role === "editor" || ctx.role === "grader") return true;
+      if (s.returnedAt && ((ctx.role === "student" && s.studentId === u.id) || (ctx.role === "guardian" && ctx.childIds.includes(s.studentId)))) return true;
+    } catch { /* مفيش وصول */ }
   }
   return false;
 }

@@ -1,3 +1,4 @@
+import { type Criterion, scoreRubric } from "../services/rubric";
 import { assertNotFrozen } from "../services/finalGrades";
 import { emitAssignmentGrades } from "../services/integration/events";
 import { Prisma } from "@prisma/client";
@@ -224,7 +225,7 @@ coursesRouter.post("/assignments/:id/submit", wrap(async (req, res) => {
 coursesRouter.get("/assignments/:id/mine", wrap(async (req, res) => {
   const { a } = await assignmentOf(req, req.params.id, ["student"]);
   const subs = await prisma.submission.findMany({ where: { assignmentId: a.id, studentId: req.user.id }, orderBy: { attempt: "desc" } });
-  res.json({ assignment: asgOut(a), submissions: subs.map((s) => ({ id: s.id, attempt: s.attempt, text: s.text, fileIds: s.fileIds, submittedAt: s.submittedAt, late: s.late, ...(s.returnedAt ? { score: dec(s.score), feedback: s.feedback, returnedAt: s.returnedAt } : {}) })) });
+  res.json({ assignment: asgOut(a), submissions: subs.map((s) => ({ id: s.id, attempt: s.attempt, text: s.text, fileIds: s.fileIds, submittedAt: s.submittedAt, late: s.late, ...(s.returnedAt ? { score: dec(s.score), feedback: s.feedback, returnedAt: s.returnedAt, rubricScores: s.rubricScores, feedbackAudioId: s.feedbackAudioId } : {}) })) });
 }));
 
 // ---------- التصحيح (المعلم/المعيد) ----------
@@ -244,7 +245,7 @@ coursesRouter.get("/assignments/:id/submissions", wrap(async (req, res) => {
   const names = new Map((await prisma.user.findMany({ where: { id: { in: [...allowed] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   res.json({
     assignment: asgOut(a),
-    submissions: rows.map((s) => ({ id: s.id, student: s.student, attempt: s.attempt, text: s.text, fileIds: s.fileIds, submittedAt: s.submittedAt, late: s.late, score: dec(s.score), rawScore: dec(s.rawScore), feedback: s.feedback, graded: !!s.gradedAt, returned: !!s.returnedAt })),
+    submissions: rows.map((s) => ({ id: s.id, student: s.student, attempt: s.attempt, text: s.text, fileIds: s.fileIds, submittedAt: s.submittedAt, late: s.late, score: dec(s.score), rawScore: dec(s.rawScore), feedback: s.feedback, rubricScores: s.rubricScores, feedbackAudioId: s.feedbackAudioId, graded: !!s.gradedAt, returned: !!s.returnedAt })),
     missing: [...allowed].filter((id) => !latest.has(id)).map((id) => ({ id, name: names.get(id) })),
   });
 }));
@@ -253,19 +254,37 @@ coursesRouter.post("/submissions/:id/grade", wrap(async (req, res) => {
   const sub = await prisma.submission.findFirst({ where: { id: req.params.id, orgId: req.user.orgId }, include: { assignment: true } });
   if (!sub) throw nf();
   const ctx = await courseAccess(req, sub.assignment.sectionId); need(ctx, ["editor", "grader"], req); await assertNotFrozen(sub.assignment.sectionId);
-  const b = z.object({ score: z.number().min(0), feedback: z.string().max(5000).optional(), returnToStudent: z.boolean().default(false) }).parse(req.body);
+  const b = z.object({
+    score: z.number().min(0).optional(), feedback: z.string().max(5000).optional(), returnToStudent: z.boolean().default(false),
+    rubric: z.array(z.object({ criterionId: z.string(), levelIndex: z.number().int().min(0).max(7), comment: z.string().max(1000).optional() })).max(20).optional(),
+    audioFileId: z.string().optional(),
+  }).refine((v) => v.score !== undefined || v.rubric !== undefined, { message: "score_or_rubric_required" }).parse(req.body);
   const max = sub.assignment.maxPoints;
-  if (new Prisma.Decimal(b.score).gt(max)) throw bad("score_exceeds_max", `الدرجة أكبر من ${max.toFixed(2)}`, `Score exceeds ${max.toFixed(2)}`);
+  // التصحيح بالرُبريك: الدرجة بتتحسب من المستويات المختارة
+  let rubricScores: object | undefined, rubricScore: Prisma.Decimal | undefined;
+  if (b.rubric) {
+    const r = await prisma.rubric.findUnique({ where: { assignmentId: sub.assignmentId } });
+    if (!r) throw bad("no_rubric", "التكليف ليس له رُبريك", "This assignment has no rubric");
+    const out = scoreRubric(r.criteria as unknown as Criterion[], b.rubric, max);
+    if ("error" in out) throw bad(out.error, "اختيارات الرُبريك غير صالحة", "Invalid rubric selections");
+    rubricScores = out.scores; rubricScore = out.score;
+  }
+  if (b.audioFileId) {
+    const f = await prisma.fileObject.findFirst({ where: { id: b.audioFileId, orgId: req.user.orgId, purpose: "feedback", createdBy: req.user.id }, select: { id: true } });
+    if (!f) throw bad("bad_audio", "التعليق الصوتي غير صالح", "Invalid audio feedback");
+  }
+  const given = rubricScore ?? new Prisma.Decimal(b.score!);
+  if (given.gt(max)) throw bad("score_exceeds_max", `الدرجة أكبر من ${max.toFixed(2)}`, `Score exceeds ${max.toFixed(2)}`);
   // المعيد يصحّح تسليمات سكشنه بس
   if (ctx.role === "grader") {
     const en = await prisma.enrollment.findFirst({ where: { studentId: sub.studentId, status: "active", section: { staff: { some: { userId: req.user.id } } } } });
     if (!en) throw nf();
   }
-  const raw = new Prisma.Decimal(b.score);
+  const raw = given;
   const pen = sub.late ? sub.assignment.latePenaltyPercent : 0;
   const final = raw.mul(100 - pen).div(100).toDecimalPlaces(2);
   const now = new Date();
-  await prisma.submission.update({ where: { id: sub.id }, data: { rawScore: raw, score: final, feedback: b.feedback ?? null, gradedBy: req.user.id, gradedAt: now, returnedAt: b.returnToStudent ? now : sub.returnedAt } });
+  await prisma.submission.update({ where: { id: sub.id }, data: { rawScore: raw, score: final, feedback: b.feedback ?? null, ...(rubricScores ? { rubricScores } : {}), ...(b.audioFileId ? { feedbackAudioId: b.audioFileId } : {}), gradedBy: req.user.id, gradedAt: now, returnedAt: b.returnToStudent ? now : sub.returnedAt } });
   await audit(req, { action: "submission.graded", schoolId: ctx.section.schoolId, targetType: "Submission", targetId: sub.id, meta: { score: final.toFixed(2), late: sub.late, returned: b.returnToStudent } });
   if (b.returnToStudent && !sub.returnedAt) {
     await emitAssignmentGrades(sub.orgId, ctx.section, sub.assignment, [{ id: sub.id, studentId: sub.studentId, score: final }], now).catch((e) => console.error("[integration] assignment grade", e));

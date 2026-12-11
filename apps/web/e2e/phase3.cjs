@@ -156,6 +156,46 @@ const axeCheck = async (page, name) => {
   console.log("OK guardian and student daily summary on /home");
   await gp.screenshot({ path: OUT + "/p3-guardian-grades-mobile.png" });
 
+  // الرُبريك (L7): معلمة تبني الرُبريك، الطالبة تسلّم، تصحيح بالمستويات مع تعليق صوتي، والطالبة تشوف التفصيل والصوت.
+  // الدرجة 10 من 11 عشان إجمالي الطالبة يفضل 90.91% (نفس أرقام الإقفال بعده).
+  await tp.click("button:has-text('التكليفات')");
+  await tp.fill("#at", "عرض تقديمي"); await tp.fill("#am", "11"); await tp.selectOption("#as", "text");
+  await tp.click("button:has-text('نشر التكليف')"); await tp.waitForSelector("h3:has-text('عرض تقديمي')");
+  const rcard = tp.locator(".card:has(h3:has-text('عرض تقديمي'))");
+  await rcard.locator("button:has-text('فتح')").click();
+  await rcard.locator("button:has-text('إنشاء رُبريك')").click();
+  await rcard.locator("button:has-text('إضافة معيار')").click();
+  await rcard.locator("#rt0").fill("المحتوى"); await rcard.locator("#rl0").fill("ممتاز: 6\nجيد: 4\nضعيف: 2");
+  await rcard.locator("button:has-text('إضافة معيار')").click();
+  await rcard.locator("#rt1").fill("العرض"); await rcard.locator("#rl1").fill("ممتاز: 5\nجيد: 4\nضعيف: 1");
+  await rcard.locator("button:has-text('حفظ الرُبريك')").click(); await tp.waitForSelector("text=تم حفظ الرُبريك");
+  await axeCheck(tp, "course-rubric-editor");
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.click("button:has-text('التكليفات')");
+  const scard = sp.locator(".card:has(h3:has-text('عرض تقديمي'))");
+  await scard.locator("button:has-text('فتح')").click(); await scard.locator("#st").fill("عرضي"); await scard.locator("button.primary:has-text('تسليم')").click();
+  await sp.waitForSelector(".card:has(h3:has-text('عرض تقديمي')) >> text=تم التسليم");
+  // التصحيح: المحتوى ممتاز (6) + العرض جيد (4) = 10 من 11
+  await tp.click("button:has-text('التكليفات')");
+  const rc2 = tp.locator(".card:has(h3:has-text('عرض تقديمي'))");
+  if (!(await rc2.locator("summary").count())) await rc2.locator("button:has-text('فتح')").click();
+  await rc2.locator("summary").click();
+  const fs2 = rc2.locator("fieldset");
+  await fs2.nth(0).locator("label:has-text('ممتاز') input").check(); await fs2.nth(1).locator("label:has-text('جيد') input").check();
+  await rc2.locator("input[type=file][accept='audio/*']").setInputFiles({ name: "feedback.mp3", mimeType: "audio/mpeg", buffer: Buffer.concat([Buffer.from("ID3"), Buffer.alloc(400, 1)]) });
+  await tp.waitForSelector("text=تم إرفاق التعليق الصوتي");
+  await axeCheck(tp, "course-rubric-grader");
+  await rc2.locator("button:has-text('تصحيح وتسليم بالرُبريك')").click(); await tp.waitForSelector("text=تم التصحيح بالرُبريك");
+  await sp.goto(base + "/courses"); await sp.click("text=الرياضيات"); await sp.click("button:has-text('التكليفات')");
+  const scard2 = sp.locator(".card:has(h3:has-text('عرض تقديمي'))");
+  await scard2.locator("button:has-text('فتح')").click();
+  await scard2.locator("td:has-text('المحتوى')").waitFor();
+  const rtxt = await scard2.textContent();
+  if (!/ممتاز/.test(rtxt) || !/جيد/.test(rtxt) || !/10\.00/.test(rtxt)) throw new Error("rubric result not shown: " + rtxt.slice(0, 300));
+  await scard2.locator("button:has-text('تشغيل التعليق الصوتي')").click(); await scard2.locator("audio").waitFor({ state: "attached" });
+  await axeCheck(sp, "student-rubric-result");
+  await sp.screenshot({ path: OUT + "/p7-student-rubric-mobile.png" });
+  console.log("OK rubric: teacher built it, graded by levels with voice feedback, student sees the breakdown and the audio");
+
   // المرحلة 5: إقفال الدرجات النهائية بحروف، والطالبة تشوف نتيجتها، والساعات المكتبية
   await tp.click("button:has-text('الدرجات')"); await tp.waitForSelector("button:has-text('إقفال الدرجات النهائية')");
   tp.once("dialog", (d) => d.accept()); await tp.click("button:has-text('إقفال الدرجات النهائية')");

@@ -765,6 +765,9 @@ model Submission {
   feedback     String?
   gradedBy     String?
   gradedAt     DateTime?
+  // التصحيح بالرُبريك: [{ criterionId, levelIndex, points, comment? }]، وتعليق صوتي (ملف purpose=feedback)
+  rubricScores Json?
+  feedbackAudioId String?
   returnedAt   DateTime? // لما بتتسلّم للطالب (قبلها هو مبيشوفش الدرجة)
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
@@ -1152,4 +1155,17 @@ model AccessHold {
   @@unique([orgId, holdId])
   @@index([orgId, studentId, status])
   @@map("access_holds")
+}
+
+// رُبريك التصحيح لتكليف: criteria = [{ id, title, description?, levels: [{ label, points, description? }] }]
+model Rubric {
+  id           String   @id @default(uuid())
+  orgId        String
+  assignmentId String   @unique
+  criteria     Json
+  createdBy    String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("rubrics")
 }

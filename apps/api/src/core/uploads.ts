@@ -14,7 +14,8 @@ export const root = () => process.env.UPLOAD_DIR ?? "uploads";
 export const tmpDir = (id: string) => path.join(root(), "tmp", id);
 
 export async function limitsMb() {
-  return { lesson: await getSetting<number>("files.maxUploadMb", 200), submission: await getSetting<number>("files.maxSubmissionMb", 25) };
+  const submission = await getSetting<number>("files.maxSubmissionMb", 25);
+  return { lesson: await getSetting<number>("files.maxUploadMb", 200), submission, feedback: submission };
 }
 
 export const chunkCount = (size: number, chunk = CHUNK_SIZE) => Math.ceil(size / chunk);
@@ -47,6 +48,8 @@ export async function finalize(req: Request, up: { id: string; orgId: string; sc
   const first = await fsp.readFile(path.join(tmpDir(up.id), "0"));
   const type = sniffType(first, up.filename);
   if (!type) return { error: "unsupported_type" as const, missing: [] };
+  // التعليق الصوتي: صوت بس (أو حاوية mp4/webm اللي بيطلّعها المتصفح للتسجيل الصوتي)
+  if (up.purpose === "feedback" && !["audio", "video"].includes(type.family)) return { error: "unsupported_type" as const, missing: [] };
   if (up.purpose === "submission" && type.family === "audio") return { error: "unsupported_type" as const, missing: [] };
   if (await wouldExceedStorage(up.orgId, up.sizeBytes)) return { error: "quota" as const, missing: [] };
   const fileId = crypto.randomUUID();

@@ -1,7 +1,7 @@
 import { getSession } from "./session";
 
 // رفع على أجزاء (3 ميجا): الـproxy بيقطع الطلب الطويل. بيرجّع fileId بعد التجميع والفحص في السيرفر.
-export async function uploadChunked(file: File, sectionId: string, purpose: "lesson" | "submission", onProgress?: (pct: number) => void): Promise<string> {
+export async function uploadChunked(file: File, sectionId: string, purpose: "lesson" | "submission" | "feedback", onProgress?: (pct: number) => void): Promise<string> {
   const s = getSession();
   const token = s?.kind === "user" ? s.token : "";
   const h = { authorization: `Bearer ${token}`, "x-requested-with": "lms" };

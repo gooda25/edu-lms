@@ -16,6 +16,7 @@ import { integrationAdminRouter, integrationRouter } from "./routes/integration"
 import { promotionRouter } from "./routes/promotion";
 import { ssoRouter } from "./routes/sso";
 import { privacyAdminRouter, privacyMeRouter } from "./routes/privacy";
+import { rubricsRouter } from "./routes/rubrics";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -43,6 +44,7 @@ export function createApp() {
   app.use("/api/courses", quizzesRouter);
   app.use("/api/courses", gradebookRouter);
   app.use("/api/courses", finalGradesRouter);
+  app.use("/api/courses", rubricsRouter);
   app.use("/api/courses", announcementsRouter);
   app.use("/api/courses", officeHoursRouter);
   app.use("/api/courses", threadsRouter);
