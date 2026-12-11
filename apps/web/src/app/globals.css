@@ -32,13 +32,13 @@ th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border)
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
 @media (max-width: 600px) { .container { padding: 12px; } th, td { padding: 6px 4px; } .table-wrap { overflow-x: auto; } }
 
-/* تباين WCAG AA: الأبيض على #3B82F6 نسبته 3.7 بس، فالمظهر الفاتح بيستخدم --accent (#2563EB، نسبته 5.2) للشارة والزرار الأساسي.
+/* تباين WCAG AA: الأبيض على الأزرق الفاتح نسبته 3.7 بس، فالمظهر الفاتح بيستخدم --accent (نسبته 5.2) للشارة والزرار الأساسي.
    ألوان التصميم المشتركة (design-tokens.json) مبنلمسهاش. */
-:root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); --success-text-aa: #166534; }
+:root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); --success-text-aa: var(--success-text-dark); }
 :root[data-theme="dark"] { --btn-pri-aa: var(--btn-pri); --success-text-aa: var(--success-text); }
 .badge, button.primary { background: var(--btn-pri-aa); }
-/* الأحمر #DC2626 على #FEF2F2 نسبته 4.4 (أقل من 4.5)، فالفاتح بيستخدم أحمر أغمق */
-:root, :root[data-theme="light"] { --danger-text-aa: #B91C1C; }
+/* الأحمر الأساسي على خلفيته الفاتحة نسبته 4.4 (أقل من 4.5)، فالفاتح بيستخدم أحمر أغمق */
+:root, :root[data-theme="light"] { --danger-text-aa: var(--danger-text-dark); }
 :root[data-theme="dark"] { --danger-text-aa: var(--danger-text); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
