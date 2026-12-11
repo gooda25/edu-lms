@@ -17,14 +17,14 @@ label { display: block; font-size: 14px; color: var(--text-sub); margin: 8px 0 4
 input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; }
 button { font: inherit; cursor: pointer; border-radius: 8px; padding: 9px 16px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); }
 button.primary { background: var(--btn-pri); color: var(--btn-pri-text); border-color: transparent; font-weight: 700; }
-button.danger { background: var(--danger); color: var(--danger-text); }
+button.danger { background: var(--danger); color: var(--danger-text-aa, var(--danger-text)); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .topbar button { background: transparent; color: inherit; }
 .topbar a { color: inherit; } /* رابط الجرس جوه الهيدر ياخد لون الهيدر مش لون الروابط (تباين) */
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border); }
 .msg-ok { background: var(--success); color: var(--success-text); padding: 10px 12px; border-radius: 8px; margin: 8px 0; word-break: break-all; }
-.msg-err { background: var(--danger); color: var(--danger-text); padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
+.msg-err { background: var(--danger); color: var(--danger-text-aa, var(--danger-text)); padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
 .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .tabs button[aria-selected="true"], .tabs button[aria-current], .tabs button[aria-pressed="true"] { background: var(--btn-pri-aa, var(--btn-pri)); color: var(--btn-pri-text); }
 .help { display: inline-block; position: relative; }
@@ -37,3 +37,6 @@ th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border)
 :root, :root[data-theme="light"] { --btn-pri-aa: var(--accent); }
 :root[data-theme="dark"] { --btn-pri-aa: var(--btn-pri); }
 .badge, button.primary { background: var(--btn-pri-aa); }
+/* الأحمر #DC2626 على #FEF2F2 نسبته 4.4 (أقل من 4.5)، فالفاتح بيستخدم أحمر أغمق */
+:root, :root[data-theme="light"] { --danger-text-aa: #B91C1C; }
+:root[data-theme="dark"] { --danger-text-aa: var(--danger-text); }
