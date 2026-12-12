@@ -52,3 +52,39 @@ export async function emitLiveAttendance(orgId: string, section: { id: string; s
   }
   return n;
 }
+
+// درجة اختبار (LMS إلى SMS): grade.posted بنوع "quiz" (SMS بيقبل assignment|quiz|exam|final). كل محاولة منتهية حدث بمرجعها
+// (معرّف المحاولة)، فمحاولتين لنفس الاختبار = حدثين، وSMS هو اللي يقرر يعرض آخر واحدة أو أعلى واحدة.
+export async function emitQuizGrade(orgId: string, section: { id: string; schoolId: string; courseId: string }, quiz: { title: string }, attempt: { id: string; studentId: string; score: Prisma.Decimal | null; maxScore: Prisma.Decimal | null }, at = new Date()) {
+  if (attempt.score === null || attempt.maxScore === null || !attempt.maxScore.gt(0) || !(await hasLink(orgId))) return 0;
+  const [course, ids] = await Promise.all([prisma.course.findUniqueOrThrow({ where: { id: section.courseId }, select: { code: true, name: true } }), smsIds(orgId, [attempt.studentId])]);
+  const ext = ids.get(attempt.studentId);
+  if (!ext) return 0;
+  return emitEvent(orgId, "grade.posted", { studentId: ext, courseName: course.name, courseCode: course.code.toUpperCase(), title: quiz.title, kind: "quiz", score: dec(attempt.score), maxScore: dec(attempt.maxScore), externalRef: attempt.id, postedAt: at.toISOString() }, { schoolId: section.schoolId, now: at });
+}
+
+// إكمال مقرر (LMS إلى SMS): الطالب خلّص كل الدروس المنشورة واتثبّت له تقدير نهائي. إشارة بس (SMS بيعرضها في ملف الطالب
+// ومبتدخلش في المعدل). مرة واحدة لكل (شعبة، طالب): المرجع ثابت، وبنتأكد إنه ماتبعتش قبل كده.
+export async function emitCourseCompleted(orgId: string, section: { id: string; schoolId: string; courseId: string; termId: string; parentId: string | null }, studentIds: string[], at = new Date()) {
+  if (!studentIds.length || !(await hasLink(orgId))) return 0;
+  const lessonSections = [section.id, ...(section.parentId ? [section.parentId] : [])];
+  const lessons = await prisma.lesson.findMany({ where: { sectionId: { in: lessonSections }, publishedAt: { not: null } }, select: { id: true } });
+  if (!lessons.length) return 0; // مقرر من غير دروس مالوش «إكمال»
+  const [course, term, ids, grades] = await Promise.all([
+    prisma.course.findUniqueOrThrow({ where: { id: section.courseId }, select: { code: true, name: true } }),
+    prisma.term.findUniqueOrThrow({ where: { id: section.termId }, select: { name: true } }),
+    smsIds(orgId, studentIds),
+    prisma.sectionGrade.findMany({ where: { sectionId: section.id, studentId: { in: studentIds } }, select: { studentId: true, percent: true, letter: true } }),
+  ]);
+  let n = 0;
+  for (const g of grades) {
+    const ext = ids.get(g.studentId);
+    if (!ext) continue;
+    const done = await prisma.lessonProgress.count({ where: { studentId: g.studentId, lessonId: { in: lessons.map((l) => l.id) } } });
+    if (done < lessons.length) continue;
+    const ref = `course:${section.id}:${g.studentId}`;
+    if (await prisma.integrationOutbox.findFirst({ where: { orgId, type: "course.completed", payload: { path: ["data", "externalRef"], equals: ref } }, select: { id: true } })) continue;
+    n += await emitEvent(orgId, "course.completed", { studentId: ext, courseCode: course.code.toUpperCase(), courseName: course.name, termName: term.name, finalPercent: dec(g.percent), letter: g.letter, completedAt: at.toISOString(), externalRef: ref }, { schoolId: section.schoolId, now: at });
+  }
+  return n;
+}

@@ -11,6 +11,7 @@ import { authUser, HttpError } from "../core/middleware";
 import { dateOnly, listOf, paging } from "../core/paging";
 import { similarityReport } from "../services/similarity";
 import { cfg } from "../core/settingsRegistry";
+import { emitCourseCompleted } from "../services/integration/events";
 import { awardPoints } from "../services/rewards";
 import { assertObjective } from "../services/mastery";
 import { courseAccess, isStaff, need, visibleTo, type CourseCtx } from "../services/courseAccess";
@@ -139,6 +140,11 @@ coursesRouter.post("/lessons/:id/complete", wrap(async (req, res) => {
   if (done) {
     await prisma.lessonProgress.upsert({ where: { lessonId_studentId: { lessonId: l.id, studentId: req.user.id } }, update: {}, create: { lessonId: l.id, studentId: req.user.id } });
     await awardPoints({ orgId: req.user.orgId, studentId: req.user.id, sectionId: ctx.section.id, kind: "lesson", refId: l.id });
+    // لو الدرجات النهائية اتثبّتت قبل كده وده آخر درس: نبلّغ SMS بإكمال المقرر (مرة واحدة)
+    try {
+      const secs = await prisma.section.findMany({ where: { orgId: req.user.orgId, OR: [{ id: ctx.section.id }, { parentId: ctx.section.id }], enrollments: { some: { studentId: req.user.id, status: "active" } }, finalGrades: { some: { studentId: req.user.id } } } });
+      for (const sec of secs) await emitCourseCompleted(req.user.orgId, sec, [req.user.id]);
+    } catch (e) { console.error("[integration] course completed", e); }
   }
   else await prisma.lessonProgress.deleteMany({ where: { lessonId: l.id, studentId: req.user.id } });
   res.json({ ok: true });

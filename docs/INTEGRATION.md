@@ -55,3 +55,8 @@
 
 ## حضور الحصص المباشرة (LMS إلى SMS): `live_session.attendance`
 لما المعلم يثبّت حضور حصة مباشرة، بنبعت حدث لكل طالب مربوط بـSMS: `data = { studentId (معرّف SMS)، classId، sessionId، title، date، startsAt، endsAt، status (present|absent)، joinedAt، externalRef }`. **إشارة مش كتابة**: SMS هو مصدر الحقيقة للحضور الرسمي. اللي دخل من رابط الحصة في LMS حاضر، وباقي المسجّلين غائب. الحدث بيتبعت مرة واحدة لكل حصة. (محتاج تأكيد SMS على الاسم والشكل.)
+
+## درجة الاختبار وإكمال المقرر (LMS إلى SMS، اتفاق 12/12/2026)
+- `grade.posted` بـ`kind: "quiz"` (SMS بيقبل assignment|quiz|exam|final): كل محاولة اختبار منتهية حدث، `externalRef` = معرّف المحاولة. محاولتين لنفس الاختبار = حدثين، وSMS يقرر يعرض آخر واحدة أو أعلى واحدة.
+- `course.completed`: لما الطالب يخلّص كل الدروس المنشورة ويتثبّت له تقدير نهائي (بأي ترتيب). `data = { studentId (معرّف SMS)، courseCode، courseName، termName، finalPercent، letter، completedAt، externalRef }`. مرة واحدة لكل (شعبة، طالب). في ملف الطالب عند SMS بس ومش داخل في المعدل.
+- الاتنين لطلاب SMS بس. كلام SMS: أي نوع مش معروف عندهم بيتردّ عليه 200 ignored.

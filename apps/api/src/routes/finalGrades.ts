@@ -9,7 +9,7 @@ import { toCsv } from "../core/tabular";
 import { courseAccess, need } from "../services/courseAccess";
 import { gradeFor, scaleFor } from "../services/finalGrades";
 import { gradebookItems, scoreMatrix, totals } from "../services/gradebook";
-import { emitFinalGrades } from "../services/integration/events";
+import { emitCourseCompleted, emitFinalGrades } from "../services/integration/events";
 
 export const finalGradesRouter = Router();
 finalGradesRouter.use(authUser);
@@ -69,6 +69,8 @@ finalGradesRouter.post("/:sectionId/finalize", wrap(async (req, res) => {
   await audit(req, { action: "section.grades_finalized", schoolId: ctx.section.schoolId, targetType: "Section", targetId: ctx.section.id, meta: { students: rows.length, ungraded: pending, scale: scale.name } });
   // نبلّغ SMS بالدرجات النهائية (بمعرّف الطالب عندهم). فشل التبليغ مبيمنعش الإقفال، والطابور بيعيد.
   await emitFinalGrades(ctx.section.orgId, ctx.section, await prisma.sectionGrade.findMany({ where: { sectionId: ctx.section.id }, select: { id: true, studentId: true, percent: true, letter: true } }), now).catch((e) => console.error("[integration] final grades", e));
+  // الطلاب اللي خلّصوا كل الدروس بيتبلّغ SMS بإكمالهم المقرر
+  await emitCourseCompleted(ctx.section.orgId, ctx.section, rows.map((r) => r.s.id), now).catch((e) => console.error("[integration] course completed", e));
   res.json({ ok: true, result: { students: rows.length, ungraded: pending } });
 }));
 

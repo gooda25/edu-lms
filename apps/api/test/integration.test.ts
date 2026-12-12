@@ -307,3 +307,65 @@ describe("المؤسسة على SMS: قراءة فقط، وتزامن، وانق
   });
 });
 
+
+describe("درجة الاختبار وإكمال المقرر إلى SMS", () => {
+  it("grade.posted بنوع quiz لطلاب SMS بس، وcourse.completed مرة واحدة بعد آخر درس والدرجات النهائية بأي ترتيب", async () => {
+    const w = await courseWorld();
+    await prisma.productLink.create({ data: { organizationId: w.o.orgId, product: "sms", externalOrganizationId: "sms-org-1", webhookUrl: "http://127.0.0.1:9/x", externalLinkId: "lnk-3", signingKeyEnc: encryptField(KEY), mode: "live" } });
+    await prisma.user.update({ where: { id: w.studentId["1"]! }, data: { source: "sms", externalId: "sms-mona" } }); // ليلى مش مربوطة
+    const t1 = await w.login("t1@x.test"), mona = await w.login(await w.emailOf("1")), laila = await w.login(await w.emailOf("3"));
+    const events = async (type: string) => (await prisma.integrationOutbox.findMany({ where: { orgId: w.o.orgId, type } })).map((r: any) => r.payload.data);
+
+    // اختبار: منى (مربوطة) وليلى (لأ)
+    const q = await request(app).post(`/api/courses/${w.A}/quizzes`).set(auth(t1)).send({ title: "اختبار الكسور", maxAttempts: 2 });
+    const qq = await request(app).post(`/api/courses/quizzes/${q.body.id}/questions`).set(auth(t1)).send({ kind: "true_false", text: "س", correctBool: true, points: 4 });
+    await request(app).patch(`/api/courses/quizzes/${q.body.id}`).set(auth(t1)).send({ publish: true });
+    for (const tok of [mona, laila]) {
+      const st = await request(app).post(`/api/courses/quizzes/${q.body.id}/start`).set(auth(tok));
+      await request(app).post(`/api/courses/attempts/${st.body.attemptId}/submit`).set(auth(tok)).send({ answers: { [qq.body.id]: "true" } });
+    }
+    const qe = await events("grade.posted");
+    expect(qe).toHaveLength(1);
+    expect(qe[0]).toMatchObject({ studentId: "sms-mona", kind: "quiz", title: "اختبار الكسور", score: "4.00", maxScore: "4.00", courseCode: "M4" });
+    expect(qe[0].externalRef).toBeTruthy();
+    // محاولة تانية = حدث تاني بمرجع مختلف
+    const st2 = await request(app).post(`/api/courses/quizzes/${q.body.id}/start`).set(auth(mona));
+    await request(app).post(`/api/courses/attempts/${st2.body.attemptId}/submit`).set(auth(mona)).send({ answers: { [qq.body.id]: "false" } });
+    const qe2 = await events("grade.posted");
+    expect(new Set(qe2.map((e: any) => e.externalRef)).size).toBe(2);
+
+    // إكمال المقرر: درسين، منى تخلّصهم، والدرجات تتثبّت. بترتيب: درس أول، إقفال، درس تاني
+    const m = await request(app).post(`/api/courses/${w.A}/modules`).set(auth(t1)).send({ title: "وحدة", publish: true });
+    const l = [] as string[];
+    for (const title of ["درس 1", "درس 2"]) l.push((await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title, kind: "text", body: "ن", publish: true })).body.id);
+    await request(app).post(`/api/courses/lessons/${l[0]}/complete`).set(auth(mona)).send({ done: true });
+    await request(app).post(`/api/courses/${w.A}/finalize`).set(auth(t1)).send({});
+    expect(await events("course.completed")).toHaveLength(0); // لسه درس ناقص
+    await request(app).post(`/api/courses/lessons/${l[1]}/complete`).set(auth(mona)).send({ done: true });
+    const ce = await events("course.completed");
+    expect(ce).toHaveLength(1);
+    expect(ce[0]).toMatchObject({ studentId: "sms-mona", courseCode: "M4", courseName: "رياضيات", termName: "الترم الأول" });
+    expect(ce[0].letter).toBeTruthy();
+    // إعادة الإكمال مابتكرّرش الحدث
+    await request(app).post(`/api/courses/lessons/${l[1]}/complete`).set(auth(mona)).send({ done: true });
+    expect(await events("course.completed")).toHaveLength(1);
+    // ليلى (مش مربوطة) مابتبعتش حاجة حتى لو خلّصت
+    for (const id of l) await request(app).post(`/api/courses/lessons/${id}/complete`).set(auth(laila)).send({ done: true });
+    expect(await events("course.completed")).toHaveLength(1);
+  });
+});
+
+describe("إكمال المقرر عند الإقفال", () => {
+  it("لو الدروس خلصت قبل إقفال الدرجات النهائية، الإقفال هو اللي يبعت الإكمال", async () => {
+    const w = await courseWorld();
+    await prisma.productLink.create({ data: { organizationId: w.o.orgId, product: "sms", externalOrganizationId: "sms-org-1", webhookUrl: "http://127.0.0.1:9/x", externalLinkId: "lnk-4", signingKeyEnc: encryptField(KEY), mode: "live" } });
+    await prisma.user.update({ where: { id: w.studentId["1"]! }, data: { source: "sms", externalId: "sms-mona" } });
+    const t1 = await w.login("t1@x.test"), mona = await w.login(await w.emailOf("1"));
+    const m = await request(app).post(`/api/courses/${w.A}/modules`).set(auth(t1)).send({ title: "وحدة", publish: true });
+    const l = (await request(app).post(`/api/courses/modules/${m.body.id}/lessons`).set(auth(t1)).send({ title: "درس", kind: "text", body: "ن", publish: true })).body.id;
+    await request(app).post(`/api/courses/lessons/${l}/complete`).set(auth(mona)).send({ done: true });
+    expect(await prisma.integrationOutbox.count({ where: { type: "course.completed" } })).toBe(0); // مفيش تقدير نهائي لسه
+    await request(app).post(`/api/courses/${w.A}/finalize`).set(auth(t1)).send({});
+    expect(await prisma.integrationOutbox.count({ where: { type: "course.completed" } })).toBe(1);
+  });
+});

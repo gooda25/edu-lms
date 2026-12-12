@@ -6,6 +6,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError } from "../core/middleware";
 import { listOf } from "../core/paging";
+import { emitQuizGrade } from "../services/integration/events";
 import { awardPoints } from "../services/rewards";
 import { courseAccess, isStaff, need, visibleTo } from "../services/courseAccess";
 import { sectionRecipients } from "../services/notifications/audience";
@@ -137,6 +138,11 @@ export async function finalizeAttempt(attemptId: string, status: "submitted" | "
   }).then(async (r) => {
     if ("done" in r) { // لو المحاولة كانت اتقفلت قبل كده بنرجّع كما هي من غير نقاط جديدة
       await awardPoints({ orgId: r.done.orgId, studentId: r.done.studentId, sectionId: r.quiz.sectionId, kind: "quiz", refId: r.quiz.id, perfect: !!r.done.maxScore && r.done.maxScore.gt(0) && r.done.score!.eq(r.done.maxScore) });
+      // نبلّغ SMS بدرجة الاختبار (لطلابه المربوطين بس). فشل التبليغ مايمنعش التسليم، والطابور بيعيد.
+      try {
+        const sec = await prisma.section.findUnique({ where: { id: r.quiz.sectionId }, select: { id: true, schoolId: true, courseId: true } });
+        if (sec) await emitQuizGrade(r.done.orgId, sec, r.quiz, r.done, r.done.submittedAt ?? new Date());
+      } catch (e) { console.error("[integration] quiz grade", e); }
       return r.done;
     }
     return r;
