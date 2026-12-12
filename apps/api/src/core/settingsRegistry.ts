@@ -49,9 +49,9 @@ export const SETTINGS = {
   "similarity.flagPercent": { type: "int", default: 60, min: 10, max: 100, ar: "نسبة التشابه اللي تظهر كتنبيه للمعلم", en: "Similarity percent shown as a flag" },
   // المساعد الذكي (مقفول افتراضيًا، والمفتاح السري في Coolify مش هنا)
   "ai.enabled": { type: "bool", default: false, ar: "تفعيل المساعد الذكي على مستوى المنصة", en: "Enable the AI assistant platform-wide" },
-  "ai.dailyAdmin": { type: "int", default: 50, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل أدمن أو معلم في اليوم", en: "AI questions per admin or teacher per day", shared: true },
-  "ai.dailyStudent": { type: "int", default: 20, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل طالب في اليوم", en: "AI questions per student per day", shared: true },
-  "ai.dailySchool": { type: "int", default: 500, min: 1, max: 1000000, ar: "أسئلة المساعد الذكي للمؤسسة كلها في اليوم", en: "AI questions per organization per day", shared: true },
+  "ai.dailyAdmin": { type: "int", default: 25, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل أدمن أو معلم في اليوم", en: "AI questions per admin or teacher per day", shared: true },
+  "ai.dailyStudent": { type: "int", default: 10, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل طالب في اليوم", en: "AI questions per student per day", shared: true },
+  "ai.dailySchool": { type: "int", default: 250, min: 1, max: 1000000, ar: "أسئلة المساعد الذكي للمؤسسة كلها في اليوم", en: "AI questions per organization per day", shared: true },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },

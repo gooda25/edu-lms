@@ -105,7 +105,7 @@ describe("مساعد الإدارة بنسق مكتباتي", () => {
     void w;
   });
 
-  it("الحدود زي مكتباتي: أدمن 50 افتراضي، وسقف المؤسسة، وفشل النموذج مايستهلكش", async () => {
+  it("الحدود (أدمن 25 وطالب 10 ومؤسسة 250 افتراضيًا)، وسقف المؤسسة، وفشل النموذج مايستهلكش", async () => {
     const { admin } = await adminWorld();
     await prisma.platformSetting.upsert({ where: { key: "ai.dailyAdmin" }, create: { key: "ai.dailyAdmin", value: 2 }, update: { value: 2 } });
     setAiProvider(intent("teachers_count"));
