@@ -342,6 +342,20 @@ const axeCheck = async (page, name) => {
 
   await p.goto(base + "/admin/assistant"); await p.waitForSelector("text=غير مفعّل"); await axeCheck(p, "admin-assistant");
   console.log("OK admin assistant page shows it is off by default");
+
+  // الجامعة (مقاييس الحروف والانتظار) ولوحة المالك (ملف المؤسسة وإعدادات المنصة بالأنواع)
+  await p.goto(base + "/admin/university"); await p.waitForSelector("#sn");
+  await p.fill("#sn", "مقياس الاختبار"); await p.click("form button.primary:has-text('حفظ المقياس')"); await p.waitForSelector("text=أُضيف المقياس");
+  await p.waitForSelector("caption:has-text('مقياس الاختبار')");
+  const secOpts = await p.locator("#us option").count(); if (secOpts < 2) throw new Error("university: no sections listed");
+  await p.selectOption("#us", { index: 1 }); await p.waitForSelector("text=قايمة الانتظار"); await axeCheck(p, "admin-university");
+  await owner.locator("[role=tab]:has-text('إعدادات المنصة')").click(); await owner.waitForSelector("#st-defs");
+  await owner.fill("[id='d-ai.dailySchool']", "123"); await owner.locator("tr:has(#d-ai\\.dailySchool) button:has-text('حفظ')").click(); await owner.waitForSelector("text=تم الحفظ");
+  await owner.waitForSelector("tr:has-text('ai.dailySchool') td:has-text('123')"); await axeCheck(owner, "owner-settings");
+  await owner.locator("[role=tab]:has-text('المؤسسات')").click(); await owner.locator("button:has-text('الملف')").first().click();
+  await owner.fill("#pcu", "SAR"); await owner.selectOption("#pr", "sa"); await owner.fill("#pw", "اختبار ملف المؤسسة");
+  await owner.click("form.card:has(#pr) button.primary"); await owner.waitForSelector("text=تم حفظ الملف"); await axeCheck(owner, "owner-profile");
+  console.log("OK university tools and owner panel: scale added, typed setting saved, org profile changed");
   idp.close();
 
   // نتيجة فحص إمكانية الوصول

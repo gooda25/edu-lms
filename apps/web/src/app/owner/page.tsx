@@ -6,7 +6,7 @@ import { usePrefs } from "@/lib/prefs";
 import { getSession, setSession } from "@/lib/session";
 import { useSession } from "@/lib/useSession";
 
-type Org = { id: string; name: string; institutionType: string; country: string; status: string; license: { plan: string; features: string[]; storageMb: number | null; expiresAt: string | null } | null; _count: { users: number; schools: number } };
+type Org = { id: string; name: string; institutionType: string; country: string; currency?: string; dataRegion?: string; nameEn?: string | null; status: string; license: { plan: string; features: string[]; storageMb: number | null; expiresAt: string | null } | null; _count: { users: number; schools: number } };
 type Tok = { id: string; name: string; scopes: string[]; expiresAt: string; revokedAt: string | null; lastUsedAt: string | null };
 
 function OwnerLogin() {
@@ -70,6 +70,10 @@ export default function Owner() {
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [tokens, setTokens] = useState<Tok[]>([]);
   const [settings, setSettings] = useState<{ key: string; value: unknown }[]>([]);
+  type Def = { key: string; type: string; default: unknown; ar: string; en: string; shared: boolean; min?: number; max?: number };
+  const [defs, setDefs] = useState<Def[]>([]);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [prof, setProf] = useState<{ id: string; country: string; currency: string; dataRegion: string; nameEn: string; reason: string } | null>(null);
   type PS = { channel: string; selected: string | null; options: { id: string; label: string; env: string[]; settings: string[] }[]; configured: boolean; missingEnv: string[] };
   const [provs, setProvs] = useState<PS[]>([]);
   const [cfg, setCfg] = useState({ emailFrom: "", smsFrom: "", smsService: "", waTemplate: "", waAr: "ar", waEn: "en" });
@@ -89,6 +93,7 @@ export default function Owner() {
       setTokens((await api("/owner/panel/service-tokens", { locale })).items);
       const st = (await api("/owner/panel/settings", { locale })).items as { key: string; value: any }[];
       setSettings(st);
+      setDefs(((await api("/owner/panel/settings", { locale })).defs ?? []) as Def[]);
       setProvs((await api("/owner/panel/notification-providers", { locale })).items);
       const pc = st.find((x) => x.key === "notifications.providerConfig")?.value ?? {};
       setCfg({ emailFrom: pc.email?.from ?? "", smsFrom: pc.sms?.from ?? "", smsService: pc.sms?.messagingServiceSid ?? "", waTemplate: pc.whatsapp?.templateName ?? "", waAr: pc.whatsapp?.languages?.ar ?? "ar", waEn: pc.whatsapp?.languages?.en ?? "en" });
@@ -147,10 +152,26 @@ export default function Owner() {
               <tr key={o.id}><td>{o.name}</td><td dir="ltr">{(o as Org & { code: string }).code}</td><td>{o._count.users}</td><td>{o.license?.plan ?? "-"}</td>
                 <td>{o.status === "active" ? t("نشط", "Active") : t("موقوف", "Suspended")}</td>
                 <td className="row">
+                  <button onClick={() => setProf({ id: o.id, country: o.country, currency: o.currency ?? "", dataRegion: o.dataRegion ?? "eg", nameEn: o.nameEn ?? "", reason: "" })}>{t("الملف", "Profile")}</button>
                   <button onClick={() => setLic({ id: o.id, features: (o.license?.features ?? []).join(","), storageMb: String(o.license?.storageMb ?? ""), days: "" })}>{t("الترخيص", "License")}</button>
                   <button className={o.status === "active" ? "danger" : ""} onClick={() => run(async () => { await api(`/owner/panel/orgs/${o.id}/status`, { body: { status: o.status === "active" ? "suspended" : "active" }, locale }); })}>
                     {o.status === "active" ? t("إيقاف", "Suspend") : t("تفعيل", "Resume")}</button></td></tr>
             ))}</tbody></table></div>
+          {prof && (
+            <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+              await api(`/owner/panel/orgs/${prof.id}/profile`, { method: "PUT", body: { country: prof.country, currency: prof.currency, dataRegion: prof.dataRegion, nameEn: prof.nameEn || null, reason: prof.reason }, locale });
+              setProf(null); setOk(t("تم حفظ الملف", "Profile saved"));
+            }); }}>
+              <h3>{t("ملف المؤسسة", "Organization profile")} <HelpTip>{t("الدولة والعملة ومنطقة البيانات تحدد نظام الخصوصية المطبّق. التغيير يُسجَّل بسببه في سجل التدقيق.", "Country, currency and data region decide the privacy regime. Changes are audited with the reason.")}</HelpTip></h3>
+              <div className="grid2">
+                <div><label htmlFor="pc">{t("الدولة (رمزان)", "Country (2 letters)")}</label><input id="pc" required maxLength={2} dir="ltr" value={prof.country} onChange={(e) => setProf({ ...prof, country: e.target.value })} /></div>
+                <div><label htmlFor="pcu">{t("العملة (3 أحرف)", "Currency (3 letters)")}</label><input id="pcu" required maxLength={3} dir="ltr" value={prof.currency} onChange={(e) => setProf({ ...prof, currency: e.target.value })} /></div>
+                <div><label htmlFor="pr">{t("منطقة البيانات", "Data region")}</label><select id="pr" value={prof.dataRegion} onChange={(e) => setProf({ ...prof, dataRegion: e.target.value })}>{["eg", "sa", "ae", "qa", "kw", "om", "bh", "eu"].map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}</select></div>
+                <div><label htmlFor="pn">{t("الاسم بالإنجليزية", "English name")}</label><input id="pn" value={prof.nameEn} onChange={(e) => setProf({ ...prof, nameEn: e.target.value })} /></div>
+              </div>
+              <label htmlFor="pw">{t("سبب التغيير", "Reason for the change")}</label><input id="pw" required minLength={5} maxLength={300} value={prof.reason} onChange={(e) => setProf({ ...prof, reason: e.target.value })} />
+              <p><button className="primary">{t("حفظ", "Save")}</button> <button type="button" onClick={() => setProf(null)}>{t("إلغاء", "Cancel")}</button></p>
+            </form>)}
           {lic && (
             <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
               await api(`/owner/panel/orgs/${lic.id}/license`, { method: "PUT", body: {
@@ -238,6 +259,26 @@ export default function Owner() {
         </>)}
 
         {tab === "settings" && (<>
+          <section className="card table-wrap" aria-labelledby="st-defs">
+            <h3 id="st-defs">{t("إعدادات المنصة", "Platform settings")} <HelpTip>{t("كل رقم أو حد يخص المدارس يُضبط من هنا وليس من الكود. «مشترك» يعني نفس المفتاح عند منتج آخر (SMS أو مكتباتي).", "Every school-facing number or limit is set here, not in code. Shared means the same key exists in another product (SMS or Maktabaty).")}</HelpTip></h3>
+            <table>
+              <thead><tr><th>{t("الإعداد", "Setting")}</th><th>{t("الحالي", "Current")}</th><th>{t("تعديل", "Edit")}</th></tr></thead>
+              <tbody>{defs.filter((d) => d.type !== "json").map((d) => {
+                const cur = settings.find((x) => x.key === d.key)?.value;
+                const val = draft[d.key] ?? String(cur ?? d.default);
+                const save = () => run(async () => { await api(`/owner/panel/settings/${encodeURIComponent(d.key)}`, { method: "PUT", body: { value: d.type === "int" ? Number(val) : d.type === "bool" ? val === "true" : val }, locale }); setDraft((x) => { const n = { ...x }; delete n[d.key]; return n; }); setOk(t("تم الحفظ", "Saved")); });
+                return (
+                  <tr key={d.key}>
+                    <td><label htmlFor={`d-${d.key}`}>{t(d.ar, d.en)}</label> <small dir="ltr">{d.key}</small>{d.shared && <b> ({t("مشترك", "shared")})</b>}</td>
+                    <td>{cur === undefined ? <small>{t("افتراضي", "default")}: {String(d.default)}</small> : String(cur)}</td>
+                    <td className="row">
+                      {d.type === "bool" ? <input id={`d-${d.key}`} type="checkbox" style={{ width: "auto" }} checked={val === "true"} onChange={(e) => setDraft({ ...draft, [d.key]: String(e.target.checked) })} />
+                        : <input id={`d-${d.key}`} dir="ltr" inputMode={d.type === "int" ? "numeric" : undefined} value={val} onChange={(e) => setDraft({ ...draft, [d.key]: e.target.value })} style={{ width: 130 }} />}
+                      <button disabled={draft[d.key] === undefined} onClick={save}>{t("حفظ", "Save")}</button></td>
+                  </tr>);
+              })}</tbody>
+            </table>
+          </section>
           <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
             await api(`/owner/panel/settings/${encodeURIComponent(ks.key)}`, { method: "PUT", body: { value: JSON.parse(ks.value) }, locale });
             setOk(t("تم الحفظ", "Saved"));

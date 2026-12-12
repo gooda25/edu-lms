@@ -5,7 +5,7 @@ import { fmtDate, t } from "../../src/lib/i18n";
 import { useSession } from "../../src/session";
 import { Btn, Card, H, Msg, P, Screen } from "../../src/ui";
 
-type Summary = { overdue: { id: string; title: string; course: string; dueAt: string }[]; upcoming: { type: string; id: string; title: string; course: string; at: string }[]; recentGrades: { id: string; kind: string; title: string; course: string; score: string; maxPoints?: string; percent: number | null }[] };
+type Summary = { overdue: { id: string; title: string; course: string; dueAt: string }[]; upcoming: { type: string; id: string; title: string; course: string; at: string }[]; attendance?: { present: number; absent: number; late: number; excused: number; recent: { date: string; status: string }[] } | null; recentGrades: { id: string; kind: string; title: string; course: string; score: string; maxPoints?: string; percent: number | null }[] };
 type Rewards = { enabled: boolean; total: number; badges: { code: string; ar: string; en: string; descAr: string; descEn: string }[] };
 type Kid = { id: string; name: string; consentRequired: boolean };
 
@@ -49,6 +49,7 @@ export default function Home() {
       {sum && (<>
         <Card><H>{t(`متأخر (${sum.overdue.length})`, `Overdue (${sum.overdue.length})`)}</H>{sum.overdue.length === 0 ? <P sub>{t("لا شيء متأخر", "Nothing overdue")}</P> : sum.overdue.map((a) => <P key={a.id}>{a.title} ({a.course}) {fmtDate(a.dueAt)}</P>)}</Card>
         <Card><H>{t(`قادم خلال أسبوع (${sum.upcoming.length})`, `Due this week (${sum.upcoming.length})`)}</H>{sum.upcoming.length === 0 ? <P sub>{t("لا شيء قادم", "Nothing coming up")}</P> : sum.upcoming.map((a) => <P key={a.type + a.id}>{a.title} ({a.course}) {fmtDate(a.at)}</P>)}</Card>
+        {sum.attendance && <Card label={t("الحضور", "Attendance")}><H>{t("الحضور آخر 30 يومًا", "Attendance, last 30 days")}</H><P>{t(`حضور ${sum.attendance.present} | غياب ${sum.attendance.absent} | تأخر ${sum.attendance.late} | بعذر ${sum.attendance.excused}`, `Present ${sum.attendance.present} | Absent ${sum.attendance.absent} | Late ${sum.attendance.late} | Excused ${sum.attendance.excused}`)}</P>{sum.attendance.recent.map((r) => <P key={r.date + r.status} sub>{r.date}: {r.status === "absent" ? t("غياب", "Absent") : r.status === "late" ? t("تأخر", "Late") : t("بعذر", "Excused")}</P>)}</Card>}
         <Card><H>{t("آخر الدرجات", "Recent grades")}</H>{sum.recentGrades.length === 0 ? <P sub>{t("لا درجات جديدة", "No new grades")}</P> : sum.recentGrades.map((g) => <P key={g.kind + g.id}>{g.title} ({g.course}): {g.score}{g.maxPoints ? ` / ${g.maxPoints}` : ""}{g.percent !== null ? ` (${g.percent}%)` : ""}</P>)}</Card>
       </>)}
       <Btn title={t("تحديث", "Refresh")} onPress={load} />

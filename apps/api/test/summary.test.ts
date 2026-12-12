@@ -53,3 +53,21 @@ describe("ملخص الطالب وولي الأمر", () => {
     expect((await request(app).get(`/api/me/children/${w.studentId["1"]}/summary`).set(auth(layla))).status).toBe(403);
   });
 });
+
+describe("الحضور في الملخص", () => {
+  it("آخر 30 يوم من سجل SMS: عدّ الحالات وآخر الغياب، وبيختفي لو مفيش سجلات، وولي الأمر بنفس شرط الموافقة", async () => {
+    const w = await courseWorld();
+    const mona = await w.login(await w.emailOf("1")), laila = await w.login(await w.emailOf("3")), dad = await w.login("dad@x.test");
+    expect((await request(app).get("/api/me/summary").set(auth(mona))).body.attendance).toBeNull();
+    const d = (n: number) => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").getTime() - n * day;
+    const rec = (n: number, status: string) => ({ orgId: w.o.orgId, classExternalId: "section:S1", studentId: w.studentId["1"]!, date: new Date(d(n)), status });
+    await prisma.attendanceRecord.createMany({ data: [rec(1, "present"), rec(2, "absent"), rec(3, "late"), rec(4, "present"), rec(45, "absent")] });
+    const a = (await request(app).get("/api/me/summary").set(auth(mona))).body.attendance;
+    expect([a.present, a.absent, a.late, a.excused]).toEqual([2, 1, 1, 0]); // اليوم الـ45 برّه آخر 30 يوم
+    expect(a.recent.map((r: any) => r.status)).toEqual(["absent", "late"]);
+    // طالبة تانية مابتشوفش سجل منى
+    expect((await request(app).get("/api/me/summary").set(auth(laila))).body.attendance).toBeNull();
+    // ولي الأمر من غير موافقة ممنوع
+    expect((await request(app).get(`/api/me/children/${w.studentId["1"]}/summary`).set(auth(dad))).status).toBe(403);
+  });
+});

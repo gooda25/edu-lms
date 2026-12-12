@@ -29,5 +29,15 @@ export async function studentSummary(orgId: string, studentId: string, now = new
       ...quizzesSoon.map((q) => ({ type: "quiz_closes", id: q.id, title: q.title, ...at(q.sectionId), sectionId: q.sectionId, at: q.closesAt! })),
     ].sort((x, y) => +x.at - +y.at),
     recentGrades,
+    attendance: await attendanceOf(orgId, studentId, now),
   };
+}
+
+// حضور آخر 30 يوم من سجل SMS (مصدر الحقيقة). مفيش سجلات = null فالواجهة تخفي البطاقة.
+async function attendanceOf(orgId: string, studentId: string, now: Date) {
+  const from = new Date(+now - 30 * 864e5);
+  const rows = await prisma.attendanceRecord.findMany({ where: { orgId, studentId, date: { gte: from } }, orderBy: { date: "desc" }, select: { date: true, status: true } });
+  if (!rows.length) return null;
+  const count = (st: string) => rows.filter((r) => r.status === st).length;
+  return { days: 30, present: count("present"), absent: count("absent"), late: count("late"), excused: count("excused"), recent: rows.filter((r) => r.status !== "present").slice(0, 5).map((r) => ({ date: r.date.toISOString().slice(0, 10), status: r.status })) };
 }
