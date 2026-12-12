@@ -21,11 +21,40 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2563EB"
+      }
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "backgroundColor": "#2563EB",
+          "resizeMode": "contain",
+          "imageWidth": 220
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#2563EB"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "التطبيق يحتاج الصور لإرفاق التسليمات وصور المفقودات والمجلة / Photo access is needed to attach submissions, lost and found and magazine photos",
+          "cameraPermission": "التطبيق يحتاج الكاميرا لتصوير التسليم أو الغرض المفقود / Camera access is needed to photograph a submission or a found item",
+          "microphonePermission": false
+        }
+      ],
+      "expo-splash-screen"
     ],
     "extra": {
       "router": {}
@@ -39,6 +68,7 @@
           "CFBundleDisplayName": "منصة التعليم"
         }
       }
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }
