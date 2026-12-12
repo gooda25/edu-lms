@@ -89,6 +89,9 @@ function ownerAuth(kind: "owner" | "owner_setup") {
     if (claims.kind !== kind) throw new HttpError(403, "forbidden", "غير مسموح", "Forbidden");
     const a = await prisma.platformAdmin.findUnique({ where: { id: claims.sub } });
     if (!a) throw new HttpError(401, "unauthorized", "غير مصرّح", "Unauthorized");
+    // «خروج من كل الأجهزة»: توكن اتصدر قبل آخر خروج جماعي مرفوض
+    const iat = (claims as unknown as { iat?: number }).iat;
+    if (a.sessionsValidAfter && (!iat || iat < Math.floor(a.sessionsValidAfter.getTime() / 1000))) throw new HttpError(401, "invalid_session", "جلسة غير صالحة", "Invalid session");
     req.owner = { id: a.id };
     next();
   } catch (e) { next(e); }

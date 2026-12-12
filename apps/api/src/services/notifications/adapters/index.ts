@@ -1,3 +1,4 @@
+import { effectiveEnv } from "../../../core/secrets";
 import { getSetting } from "../../../core/settings";
 import { clearProviders, EXTERNAL_CHANNELS, getProvider, logProvider, setProvider, type Channel, type NotificationProvider } from "../providers";
 import type { Deps, Env, FetchLike, ProviderConfig } from "./common";
@@ -28,7 +29,7 @@ async function readConfig() {
 
 // بيركّب المزوّدين المختارين اللي أسرارهم موجودة. بيتنده وقت التشغيل وبعد أي تعديل في الإعدادات.
 export async function configureProviders(opts: { env?: Env; fetch?: FetchLike } = {}) {
-  const env = opts.env ?? process.env;
+  const env = opts.env ?? (await effectiveEnv());
   const f = opts.fetch ?? (globalThis.fetch as FetchLike);
   const { selection, config } = await readConfig();
   clearProviders();
@@ -43,7 +44,8 @@ export async function configureProviders(opts: { env?: Env; fetch?: FetchLike } 
 }
 
 // حالة كل قناة للوحة المالك (من غير أي سر): المختار، هل جاهز، وإيه الناقص
-export async function providerStatus(env: Env = process.env) {
+export async function providerStatus(envIn?: Env) {
+  const env = envIn ?? (await effectiveEnv());
   const { selection, config } = await readConfig();
   return EXTERNAL_CHANNELS.map((ch) => {
     const options = PROVIDERS.filter((p) => p.channel === ch);

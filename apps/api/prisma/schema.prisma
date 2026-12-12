@@ -176,6 +176,8 @@ model License {
   maxStudents Int?
   storageMb   Int?
   expiresAt   DateTime?
+  // السعر السنوي اختياري وفاضي لحد ما أحمد يقرر التسعير (آخر مرحلة). مفيش قيمة افتراضية في الكود.
+  annualPrice Decimal?  @db.Decimal(12, 2)
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -200,6 +202,8 @@ model PlatformAdmin {
   totpEnabled  Boolean   @default(false)
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
+  // «خروج من كل الأجهزة»: أي توكن اتصدر قبل التاريخ ده مرفوض
+  sessionsValidAfter DateTime?
   createdAt    DateTime  @default(now())
 
   @@map("platform_admins")
@@ -1408,4 +1412,55 @@ model MagazinePost {
 
   @@index([schoolId, status, publishedAt])
   @@map("magazine_posts")
+}
+
+// أسرار المزوّدين الخارجيين (مفاتيح الذكاء الاصطناعي والإشعارات) من لوحة المالك. مشفّرة AES-256-GCM بمفتاح SECRETS_KEY
+// من Coolify (من غيره الحفظ مقفول). بنحفظ آخر 4 حروف للعرض بس. أسرار السيرفر نفسها (SECRETS_KEY وSIGNING_SECRET) مش هنا.
+model PlatformSecret {
+  name      String   @id
+  valueEnc  String
+  last4     String
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_secrets")
+}
+
+// الباقات: جدول فاضي بالتصميم. التسعير والباقات آخر مرحلة (قرار أحمد)، فمفيش باقة ولا رقم مبذور هنا.
+// المالك يعرّف الباقة (اسم، ميزات، حدود، سعر اختياري) من اللوحة وقت ما يقرر.
+model Plan {
+  key         String   @id
+  name        String
+  features    String[]
+  limits      Json     @default("{}")
+  annualPrice Decimal? @db.Decimal(12, 2)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@map("plans")
+}
+
+// اقتراحات ومشاكل المستخدمين لمالك المنصة (من غير أي بيانات حساسة، رسالة ونوع بس)
+model Feedback {
+  id        String   @id @default(uuid())
+  orgId     String
+  userId    String
+  kind      String // suggestion | problem
+  message   String
+  status    String   @default("new") // new | done
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@map("feedback")
+}
+
+// رسائل المالك لمسؤولي المؤسسات (سجل للمراجعة)
+model OwnerMessage {
+  id         String   @id @default(uuid())
+  subject    String
+  body       String
+  orgIds     String[]
+  recipients Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@map("owner_messages")
 }

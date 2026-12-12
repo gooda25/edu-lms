@@ -5,6 +5,25 @@ import { api } from "@/lib/api";
 import { usePrefs } from "@/lib/prefs";
 import { getSession, setSession } from "@/lib/session";
 import { useSession } from "@/lib/useSession";
+import Admins from "./tabs/Admins";
+import Business from "./tabs/Business";
+import Keys from "./tabs/Keys";
+import { LicensesTab, PlansTab } from "./tabs/Licenses";
+import Logs from "./tabs/Logs";
+import Messages from "./tabs/Messages";
+import Overview from "./tabs/Overview";
+import Security from "./tabs/Security";
+
+type TabId = "overview" | "orgs" | "licenses" | "plans" | "admins" | "security" | "tokens" | "settings" | "keys" | "providers" | "messages" | "business" | "logs";
+// مجموعات التبويبات (نفس تنظيم لوحة مكتباتي). التسعير والباقات جاهزة بس فاضية لحد ما أحمد يقرر.
+const TAB_GROUPS: { ar: string; en: string; tabs: [TabId, string, string][] }[] = [
+  { ar: "الرئيسية", en: "Home", tabs: [["overview", "نظرة عامة", "Overview"]] },
+  { ar: "المدارس والعملاء", en: "Schools and customers", tabs: [["orgs", "المؤسسات", "Organizations"], ["licenses", "التراخيص", "Licenses"], ["plans", "الباقات", "Plans"]] },
+  { ar: "الحسابات والأمان", en: "Accounts and security", tabs: [["admins", "المسؤولون", "Admins"], ["security", "الأمان والتكامل", "Security and integration"], ["tokens", "توكنات الخدمة", "Service tokens"]] },
+  { ar: "إعدادات المنصة", en: "Platform settings", tabs: [["settings", "إعدادات المنصة", "Platform settings"], ["keys", "مفاتيح المزوّدين", "Provider keys"], ["providers", "مزوّدو الإشعارات", "Notification providers"]] },
+  { ar: "الأنشطة والتواصل", en: "Activities", tabs: [["messages", "رسائل للمسؤولين", "Messages to admins"]] },
+  { ar: "التقارير", en: "Reports", tabs: [["business", "البيزنس", "Business"], ["logs", "السجلات", "Logs"]] },
+];
 
 type Org = { id: string; name: string; institutionType: string; country: string; currency?: string; dataRegion?: string; nameEn?: string | null; status: string; license: { plan: string; features: string[]; storageMb: number | null; expiresAt: string | null } | null; _count: { users: number; schools: number } };
 type Tok = { id: string; name: string; scopes: string[]; expiresAt: string; revokedAt: string | null; lastUsedAt: string | null };
@@ -66,7 +85,8 @@ function OwnerLogin() {
 export default function Owner() {
   const { t, locale } = usePrefs();
   const session = useSession();
-  const [tab, setTab] = useState<"orgs" | "tokens" | "providers" | "settings">("orgs");
+  const [tab, setTab] = useState<TabId>("overview");
+  const [tabQ, setTabQ] = useState("");
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [tokens, setTokens] = useState<Tok[]>([]);
   const [settings, setSettings] = useState<{ key: string; value: unknown }[]>([]);
@@ -81,7 +101,7 @@ export default function Owner() {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [no, setNo] = useState({ name: "", institutionType: "school", country: "EG", adminEmail: "", adminName: "" });
+  const [no, setNo] = useState({ name: "", institutionType: "school", country: "EG", adminEmail: "", adminName: "", extraSchools: "" });
   const [lic, setLic] = useState<{ id: string; features: string; storageMb: string; days: string } | null>(null);
   const [nt, setNt] = useState({ name: "", scopes: ["read"] as string[] });
   const [ks, setKs] = useState({ key: "trial.defaults", value: '{"features":["lms.core"],"storageMb":500,"days":14}' });
@@ -116,18 +136,32 @@ export default function Owner() {
     <>
       <TopBar title={t("لوحة المالك", "Owner panel")} />
       <main className="container">
-        <div className="tabs" role="tablist">
-          {(["orgs", "tokens", "providers", "settings"] as const).map((k) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
-              {k === "orgs" ? t("المؤسسات", "Institutions") : k === "tokens" ? t("توكنات الخدمة", "Service tokens") : k === "providers" ? t("مزوّدو الإشعارات", "Notification providers") : t("إعدادات المنصة", "Platform settings")}
-            </button>
-          ))}
-        </div>
+        <p><label htmlFor="tab-search">{t("بحث في التبويبات", "Search tabs")}</label> <input id="tab-search" value={tabQ} onChange={(e) => setTabQ(e.target.value)} /></p>
+        <nav aria-label={t("أقسام اللوحة", "Panel sections")}>
+          {TAB_GROUPS.map((g) => {
+            const shown = g.tabs.filter(([, ar, en]) => !tabQ || ar.includes(tabQ) || en.toLowerCase().includes(tabQ.toLowerCase()));
+            if (!shown.length) return null;
+            return (
+              <div key={g.en} role="group" aria-label={t(g.ar, g.en)} style={{ marginBottom: 8 }}>
+                <small>{t(g.ar, g.en)}</small>
+                <div className="tabs">{shown.map(([k, ar, en]) => <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{t(ar, en)}</button>)}</div>
+              </div>);
+          })}
+        </nav>
         <Msg err={err} ok={ok} />
 
+        {tab === "overview" && <Overview />}
+        {tab === "licenses" && <LicensesTab />}
+        {tab === "plans" && <PlansTab />}
+        {tab === "admins" && <Admins />}
+        {tab === "security" && <Security />}
+        {tab === "keys" && <Keys />}
+        {tab === "messages" && <Messages />}
+        {tab === "business" && <Business />}
+        {tab === "logs" && <Logs />}
         {tab === "orgs" && (<>
           <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-            const r = await api("/owner/panel/orgs", { body: no, locale });
+            const r = await api("/owner/panel/orgs", { body: { ...no, extraSchools: no.extraSchools.split(/[\n،,]/).map((x) => x.trim()).filter(Boolean) }, locale });
             setOk(t(`تم الإنشاء. كود المؤسسة: ${r.code}. كلمة المرور المؤقتة (مرة واحدة): ${r.initialPassword}`, `Created. Institution code: ${r.code}. Temporary password (once): ${r.initialPassword}`));
           }); }}>
             <h3>{t("مؤسسة جديدة", "New institution")}</h3>
@@ -144,6 +178,8 @@ export default function Owner() {
               <div><label htmlFor="an">{t("اسم المدير", "Admin name")}</label><input id="an" required minLength={2} value={no.adminName} onChange={(e) => setNo({ ...no, adminName: e.target.value })} /></div>
               <div><label htmlFor="ae">{t("بريد المدير", "Admin email")}</label><input id="ae" type="email" required value={no.adminEmail} onChange={(e) => setNo({ ...no, adminEmail: e.target.value })} /></div>
             </div>
+            <label htmlFor="xs">{t("فروع أو كليات إضافية (سطر لكل فرع، اختياري)", "Extra branches or faculties (one per line, optional)")}</label>
+            <textarea id="xs" rows={3} value={no.extraSchools} onChange={(e) => setNo({ ...no, extraSchools: e.target.value })} />
             <p><button className="primary">{t("إنشاء", "Create")}</button></p>
           </form>
           <div className="card table-wrap"><table>

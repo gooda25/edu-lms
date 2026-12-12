@@ -25,6 +25,7 @@ import { aiRouter } from "./routes/ai";
 import { assistantRouter } from "./routes/assistant";
 import { lostFoundRouter } from "./routes/lostFound";
 import { magazineRouter } from "./routes/magazine";
+import { feedbackRouter } from "./routes/feedback";
 import { importRouter } from "./routes/imports";
 import { meRouter } from "./routes/me";
 import { adminNotificationsRouter, myNotificationsRouter } from "./routes/notifications";
@@ -78,6 +79,7 @@ export function createApp() {
   app.use("/api/admin/notifications", adminNotificationsRouter);
   app.use("/api/me", myNotificationsRouter);
   app.use("/api/me", rewardsRouter);
+  app.use("/api/me", feedbackRouter);
   app.use("/api/me", meRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/admin", invitesRouter);

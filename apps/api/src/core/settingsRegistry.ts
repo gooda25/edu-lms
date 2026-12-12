@@ -11,7 +11,7 @@ export type SettingDef =
   | { type: "string"; default: string; ar: string; en: string; shared?: boolean; pattern?: RegExp }
   | { type: "json"; default: unknown; ar: string; en: string; shared?: boolean };
 
-export const SETTINGS = {
+const BASE_SETTINGS = {
   // الدخول والجلسات (مشترك)
   "auth.accessTokenMinutes": { type: "int", default: 15, min: 5, max: 120, ar: "مدة توكن الدخول (دقيقة)", en: "Access token minutes", shared: true },
   "auth.refreshTokenDays": { type: "int", default: 30, min: 1, max: 90, ar: "مدة التجديد (يوم)", en: "Refresh token days", shared: true },
@@ -60,6 +60,10 @@ export const SETTINGS = {
   "gamification.lessonsBadgeCount": { type: "int", default: 10, min: 1, max: 1000, ar: "عدد الدروس لشارة «قارئ نشيط»", en: "Lessons for the active learner badge" },
   "gamification.onTimeBadgeCount": { type: "int", default: 5, min: 1, max: 1000, ar: "عدد التسليمات في الموعد لشارة الالتزام", en: "On-time submissions for the on-time badge" },
   "quiz.graceSeconds": { type: "int", default: 10, min: 0, max: 120, ar: "سماح تأخر الشبكة عند تسليم الاختبار (ثانية)", en: "Network grace when submitting a quiz (s)" },
+  // البيزنس (تعريف «قليل الاستخدام»)
+  "business.lowUsageUsers": { type: "int", default: 5, min: 1, max: 10000, ar: "مؤسسة بمستخدمين أقل من كده تعتبر قليلة الاستخدام", en: "Fewer users than this counts as low usage" },
+  "business.lowUsageDays": { type: "int", default: 30, min: 1, max: 365, ar: "مؤسسة من غير نشاط خلال كام يوم تعتبر قليلة الاستخدام", en: "No activity in this many days counts as low usage" },
+  "business.expiringDays": { type: "int", default: 30, min: 1, max: 365, ar: "تنبيه الترخيص اللي بينتهي خلال كام يوم", en: "Warn about licenses expiring within this many days" },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },
@@ -71,6 +75,12 @@ export const SETTINGS = {
   "alerts.missedDeadline": { type: "bool", default: false, ar: "تنبيه التسليم الفائت", en: "Missed deadline alert" },
   "trial.defaults": { type: "json", default: {}, ar: "افتراضيات الترخيص التجريبي", en: "Trial license defaults" },
 } as const satisfies Record<string, SettingDef>;
+
+// موديل كل مزوّد ذكاء اصطناعي من لوحة المالك (فاضي = الموديل الافتراضي المدمج). نفس أسماء مكتباتي: llm.model.<مزوّد>
+export const LLM_PROVIDER_NAMES = ["groq", "gemini", "openrouter", "cloudflare", "mistral", "scaleway", "github", "sambanova", "nvidia", "cohere", "huggingface", "cerebras"] as const;
+export type LlmProviderName = (typeof LLM_PROVIDER_NAMES)[number];
+const LLM_MODELS = Object.fromEntries(LLM_PROVIDER_NAMES.map((n) => [`llm.model.${n}`, { type: "string", default: "", ar: `موديل ${n} (فاضي = الافتراضي)`, en: `${n} model (empty = default)` }])) as unknown as Record<`llm.model.${LlmProviderName}`, { type: "string"; default: string; ar: string; en: string }>;
+export const SETTINGS = { ...BASE_SETTINGS, ...LLM_MODELS } satisfies Record<string, SettingDef>;
 export type SettingKey = keyof typeof SETTINGS;
 export const isSettingKey = (k: string): k is SettingKey => Object.prototype.hasOwnProperty.call(SETTINGS, k);
 

@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { jwtSecret, signingSecret } from "./core/config";
 import { syncSystemRoles } from "./core/roles";
 import { startWorker } from "./services/notifications/engine";
+import { effectiveEnv } from "./core/secrets";
 import { pollExpoReceipts } from "./services/notifications/adapters/expo";
 import { finalizeExpiredAttempts } from "./routes/quizzes";
 import { cleanupUploads } from "./core/uploads";
@@ -17,5 +18,5 @@ await syncSystemRoles(); // الأدوار الجديدة توصل المؤسس�
 console.log("notification providers:", await configureProviders());
 // كل دقيقتين تقريبًا: إيصالات Expo، تصحيح اختبارات انتهى وقتها (الطالب قفل المتصفح)، وتنضيف رفعات متروكة
 startIntegrationWorker();
-startWorker(10000, async () => { await pollExpoReceipts(globalThis.fetch as any, process.env); await finalizeExpiredAttempts(); await cleanupUploads(); await runAutomations(); });
+startWorker(10000, async () => { await pollExpoReceipts(globalThis.fetch as any, await effectiveEnv()); await finalizeExpiredAttempts(); await cleanupUploads(); await runAutomations(); });
 createApp().listen(Number(process.env.PORT ?? 4000), () => console.log("api up"));

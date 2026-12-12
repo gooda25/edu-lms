@@ -20,7 +20,7 @@ async function gate(orgId: string) {
 
 assistantRouter.get("/status", wrap(async (req, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.user.orgId }, select: { aiAssistant: true } });
-  res.json({ enabled: (await cfg("ai.enabled")) && !!org?.aiAssistant, configured: isLlmConfigured() });
+  res.json({ enabled: (await cfg("ai.enabled")) && !!org?.aiAssistant, configured: await isLlmConfigured() });
 }));
 
 assistantRouter.get("/suggestions", wrap(async (req, res) => {

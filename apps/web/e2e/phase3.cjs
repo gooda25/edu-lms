@@ -32,7 +32,8 @@ const axeCheck = async (page, name) => {
   await owner.fill("#c", authenticator.generate(secret)); await owner.click("button.primary");
   await owner.waitForSelector("#oe");
   await owner.fill("#oe", "owner@demo.test"); await owner.fill("#op", "owner-demo-pass-123"); await owner.fill("#ot", authenticator.generate(secret)); await owner.click("button.primary");
-  await owner.waitForSelector("#on");
+  await owner.waitForSelector("text=أرقام عامة"); await axeCheck(owner, "owner-overview");
+  await owner.locator("nav button:has-text('المؤسسات')").click(); await owner.waitForSelector("#on");
   await owner.fill("#on", "مدرسة الإشراق"); await owner.fill("#an", "مدير الإشراق"); await owner.fill("#ae", "admin@ishraq.test");
   await owner.click("form.card button.primary"); await owner.waitForSelector(".msg-ok");
   const msg = await owner.textContent(".msg-ok");
@@ -349,13 +350,26 @@ const axeCheck = async (page, name) => {
   await p.waitForSelector("caption:has-text('مقياس الاختبار')");
   const secOpts = await p.locator("#us option").count(); if (secOpts < 2) throw new Error("university: no sections listed");
   await p.selectOption("#us", { index: 1 }); await p.waitForSelector("text=قايمة الانتظار"); await axeCheck(p, "admin-university");
-  await owner.locator("[role=tab]:has-text('إعدادات المنصة')").click(); await owner.waitForSelector("#st-defs");
+  await owner.locator("nav button:has-text('إعدادات المنصة')").first().click(); await owner.waitForSelector("#st-defs");
   await owner.fill("[id='d-ai.dailySchool']", "123"); await owner.locator("tr:has(#d-ai\\.dailySchool) button:has-text('حفظ')").click(); await owner.waitForSelector("text=تم الحفظ");
   await owner.waitForSelector("tr:has-text('ai.dailySchool') td:has-text('123')"); await axeCheck(owner, "owner-settings");
-  await owner.locator("[role=tab]:has-text('المؤسسات')").click(); await owner.locator("button:has-text('الملف')").first().click();
+  await owner.locator("nav button:has-text('المؤسسات')").click(); await owner.locator("button:has-text('الملف')").first().click();
   await owner.fill("#pcu", "SAR"); await owner.selectOption("#pr", "sa"); await owner.fill("#pw", "اختبار ملف المؤسسة");
   await owner.click("form.card:has(#pr) button.primary"); await owner.waitForSelector("text=تم حفظ الملف"); await axeCheck(owner, "owner-profile");
   console.log("OK university tools and owner panel: scale added, typed setting saved, org profile changed");
+  // تبويبات لوحة المالك الجديدة: كل واحد يفتح وفيه محتواه ومن غير مخالفات وصول
+  const tabCheck = async (name, wait) => { await owner.locator(`nav button:has-text('${name}')`).first().click(); await owner.waitForSelector(wait); await axeCheck(owner, "owner-" + name); };
+  await tabCheck("التراخيص", "tr:has-text('مدرسة الإشراق')");
+  await owner.locator("tr:has-text('مدرسة الإشراق') button:has-text('تعديل')").click(); await owner.fill("#lm", "500"); await owner.click("form.card button.primary:has-text('حفظ')"); await owner.waitForSelector("text=تم حفظ الترخيص");
+  await tabCheck("الباقات", "td:has-text('لا توجد باقات بعد')");
+  await tabCheck("المسؤولون", "td:has-text('admin@ishraq.test')");
+  await tabCheck("الأمان والتكامل", "text=روابط التكامل مع المنتجات");
+  await tabCheck("مفاتيح المزوّدين", "text=الذكاء الاصطناعي");
+  await tabCheck("رسائل للمسؤولين", "text=رسالة لمسؤولي المؤسسات");
+  await tabCheck("البيزنس", "text=الدخل");
+  await tabCheck("السجلات", "td:has-text('owner.login')");
+  await owner.fill("#tab-search", "بيزنس"); if ((await owner.locator("nav button").count()) !== 1) throw new Error("tab search did not filter"); await owner.fill("#tab-search", "");
+  console.log("OK owner panel: overview, licenses, plans, admins, security, keys, messages, business, logs and tab search");
   idp.close();
 
   // نتيجة فحص إمكانية الوصول

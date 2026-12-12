@@ -28,7 +28,7 @@ export function TopBar({ title }: { title: string }) {
       <span className="badge">LMS</span>
       <strong>{title}</strong>
       <span className="spacer" />
-      {session?.kind === "user" && pathname !== "/login" && <><Link href="/magazine"><button>{t("المجلة", "Magazine")}</button></Link><Link href="/lost-found"><button>{t("المفقودات", "Lost and found")}</button></Link></>}
+      {session?.kind === "user" && pathname !== "/login" && <><Link href="/magazine"><button>{t("المجلة", "Magazine")}</button></Link><Link href="/lost-found"><button>{t("المفقودات", "Lost and found")}</button></Link><Link href="/feedback"><button>{t("ملاحظات", "Feedback")}</button></Link></>}
       {session?.kind === "user" && <Link href="/notifications"><button aria-label={unread > 0 ? `${unread} ${t("إشعارات غير مقروءة", "unread notifications")}` : t("الإشعارات", "Notifications")}>🔔{unread > 0 ? ` ${unread}` : ""}</button></Link>}
       <button onClick={() => setLocale(locale === "ar" ? "en" : "ar")} aria-label={`${locale === "ar" ? "EN" : "عربي"} (${t("تبديل اللغة", "Switch language")})`}>{locale === "ar" ? "EN" : "عربي"}</button>
       <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`${theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")} (${t("تبديل المظهر", "Switch theme")})`}>{theme === "light" ? t("ليلي", "Dark") : t("فاتح", "Light")}</button>

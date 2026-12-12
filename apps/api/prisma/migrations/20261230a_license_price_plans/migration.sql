@@ -1,0 +1,6 @@
+ALTER TABLE "licenses" ADD COLUMN IF NOT EXISTS "annualPrice" DECIMAL(12,2);
+CREATE TABLE IF NOT EXISTS "plans" (
+  "key" TEXT NOT NULL, "name" TEXT NOT NULL, "features" TEXT[], "limits" JSONB NOT NULL DEFAULT '{}',
+  "annualPrice" DECIMAL(12,2), "sortOrder" INTEGER NOT NULL DEFAULT 0, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "plans_pkey" PRIMARY KEY ("key")
+);
