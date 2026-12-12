@@ -4,6 +4,7 @@ import { createClient, isOffline, type Client } from "./lib/api";
 import { createCache, type Cache } from "./lib/cache";
 import { getLocale, onLocale, setLocale, type Locale } from "./lib/i18n";
 import { API_URL, kv, secureTokens } from "./platform";
+import { registerPush } from "./push";
 import { TOKENS, type Palette } from "./ui/tokens";
 
 export type Me = { id: string; orgId: string; schoolId: string | null; permissions: string[]; kind: string; locale: string; mustChangePassword: boolean };
@@ -29,6 +30,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const saved = await kv.get("locale"); if (saved === "ar" || saved === "en") setLocale(saved);
     await refreshMe(); setReady(true);
   })(); }, [refreshMe]);
+
+  useEffect(() => { if (me && !me.mustChangePassword) void registerPush(client); }, [me, client]);
 
   const value: Ctx = {
     client, cache, me, ready, locale, refreshMe,

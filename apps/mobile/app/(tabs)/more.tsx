@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { isOffline } from "../../src/lib/api";
 import { fmtDate, t } from "../../src/lib/i18n";
 import { useSession } from "../../src/session";
+import { unregisterPush } from "../../src/push";
 import { Btn, Card, H, Msg, P, Screen } from "../../src/ui";
 
 type N = { id: string; title: string; body: string; createdAt: string; readAt: string | null };
@@ -15,7 +16,7 @@ export default function More() {
   const [stale, setStale] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { cache.load<{ items: N[] }>("notifications", () => client.request("/me/notifications?take=20"), isOffline).then((r) => { setItems(r.data.items); setStale(r.stale); }).catch((x) => setErr(x.message)); }, [client, cache]);
-  const out = async () => { await client.logout(); signedOut(); router.replace("/login"); };
+  const out = async () => { await unregisterPush(client); await client.logout(); signedOut(); router.replace("/login"); };
   return (
     <Screen>
       <Msg err={err} note={stale ? t("نسخة محفوظة. لا يوجد اتصال.", "Saved copy. You are offline.") : null} />

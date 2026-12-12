@@ -14,13 +14,13 @@ export function createClient(o: ClientOpts) {
   const locale = () => o.getLocale?.() ?? "ar";
   let refreshing: Promise<boolean> | null = null; // الطلبات المتزامنة بتشارك تجديد واحد
 
-  async function send(path: string, init: { method?: string; body?: unknown; token?: string | null; signal?: AbortSignal }) {
+  async function send(path: string, init: { method?: string; body?: unknown; raw?: Blob | ArrayBuffer; token?: string | null; signal?: AbortSignal }) {
     let res: Response;
     try {
       res = await f(o.baseUrl + path, {
-        method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
-        headers: { "content-type": "application/json", "accept-language": locale(), "x-client": "native", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+        method: init.method ?? (init.body !== undefined || init.raw ? "POST" : "GET"),
+        headers: { "content-type": init.raw ? "application/octet-stream" : "application/json", "accept-language": locale(), "x-client": "native", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
+        body: init.raw ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
         signal: init.signal ?? AbortSignal.timeout(20_000),
       });
     } catch (e) { throw isNetwork(e) ? new ApiError(0, locale() === "en" ? "No connection" : "لا يوجد اتصال", "offline") : e; }
@@ -43,7 +43,7 @@ export function createClient(o: ClientOpts) {
     } catch { return false; } // انقطاع شبكة وقت التجديد: ما نطلّعش المستخدم، نسيب الطلب الأصلي يفشل
   }
 
-  async function request<T = any>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  async function request<T = any>(path: string, init: { method?: string; body?: unknown; raw?: Blob | ArrayBuffer; auth?: boolean } = {}): Promise<T> {
     const useAuth = init.auth !== false;
     const { access } = useAuth ? await o.tokens.get() : { access: null };
     let { res, data } = await send(path, { ...init, token: access });
