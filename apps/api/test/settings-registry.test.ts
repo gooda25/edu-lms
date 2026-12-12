@@ -50,3 +50,22 @@ describe("سجل إعدادات المنصة الموحد", () => {
     void STRONG;
   });
 });
+
+describe("حدود اتنقلت من الكود للإعدادات", () => {
+  it("كل حد له افتراضي في السجل، وتغييره من اللوحة بيسري على المسار", async () => {
+    const { SETTINGS } = await import("../src/core/settingsRegistry");
+    for (const k of ["lostFound.publicClaimsPer15Min", "lostFound.maxOpenClaimsPerItem", "lostFound.maxPhotos", "magazine.maxPostMedia", "gamification.lessonsBadgeCount", "gamification.onTimeBadgeCount", "quiz.graceSeconds"]) expect(SETTINGS).toHaveProperty([k]);
+    // سقف الصور من الإعدادات: خليته 1 فالغرض بصورتين يتقفل
+    const { prisma } = await import("../src/core/db");
+    const { courseWorld } = await import("./course-helpers");
+    const request = (await import("supertest")).default;
+    const { app, auth } = await import("./helpers");
+    const w = await courseWorld();
+    const mk = async () => { const data = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 3)]); const i = await request(app).post("/api/uploads").set(auth(w.o.token)).send({ filename: "a.png", size: data.length, purpose: "lostfound", schoolId: w.o.schoolId }); await request(app).put(`/api/uploads/${i.body.id}/chunks/0`).set(auth(w.o.token)).set("content-type", "application/octet-stream").send(data); return (await request(app).post(`/api/uploads/${i.body.id}/complete`).set(auth(w.o.token)).send({})).body.result.fileId as string; };
+    const [a, b] = [await mk(), await mk()];
+    const post = () => request(app).post("/api/lost-found").set(auth(w.o.token)).send({ title: "غرض", schoolId: w.o.schoolId, photoFileIds: [a, b] });
+    expect((await post()).status).toBe(201);
+    await prisma.platformSetting.upsert({ where: { key: "lostFound.maxPhotos" }, create: { key: "lostFound.maxPhotos", value: 1 }, update: { value: 1 } });
+    expect((await post()).body.error.code).toBe("too_many_photos");
+  });
+});

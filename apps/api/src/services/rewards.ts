@@ -23,11 +23,11 @@ export async function awardPoints(p: { orgId: string; studentId: string; section
     await prisma.pointEvent.upsert({ where: { studentId_kind_refId: { studentId: p.studentId, kind: p.kind, refId: p.refId } }, update: {}, create: { orgId: p.orgId, studentId: p.studentId, sectionId: p.sectionId, kind: p.kind, refId: p.refId, points } });
     const grant = (code: BadgeCode) => prisma.badgeAward.upsert({ where: { studentId_code: { studentId: p.studentId, code } }, update: {}, create: { orgId: p.orgId, studentId: p.studentId, code } });
     await grant("first_steps");
-    if (p.kind === "lesson" && (await prisma.pointEvent.count({ where: { studentId: p.studentId, kind: "lesson" } })) >= 10) await grant("lessons_10");
-    if (p.kind === "submission" && !p.late && (await prisma.pointEvent.count({ where: { studentId: p.studentId, kind: "submission", points: { gt: 0 } } })) >= 5) {
+    if (p.kind === "lesson" && (await prisma.pointEvent.count({ where: { studentId: p.studentId, kind: "lesson" } })) >= (await cfg("gamification.lessonsBadgeCount"))) await grant("lessons_10");
+    if (p.kind === "submission" && !p.late && (await prisma.pointEvent.count({ where: { studentId: p.studentId, kind: "submission", points: { gt: 0 } } })) >= 1) {
       // التأخير مش محفوظ في الحدث، فنعدّ التسليمات في الموعد من الجدول الأصلي
       const onTime = await prisma.submission.count({ where: { studentId: p.studentId, late: false } });
-      if (onTime >= 5) await grant("on_time_5");
+      if (onTime >= (await cfg("gamification.onTimeBadgeCount"))) await grant("on_time_5");
     }
     if (p.kind === "quiz" && p.perfect) await grant("perfect_quiz");
   } catch (e) {

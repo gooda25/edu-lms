@@ -10,6 +10,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError, resolveSchoolId, scopeSchoolIds } from "../core/middleware";
 import { root } from "../core/uploads";
+import { cfg } from "../core/settingsRegistry";
 import { canManageLostFound, isSuper } from "../services/schoolRoles";
 import { publicFileUrl } from "./files";
 
@@ -17,17 +18,19 @@ export const lostFoundRouter = Router();
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
 const nf = () => new HttpError(404, "not_found", "غير موجود", "Not found");
 const bad = (code: string, ar: string, en: string, status = 400) => new HttpError(status, code, ar, en);
-export const MAX_LOST_PHOTOS = 4;
+const SCHEMA_MAX_PHOTOS = 20; // السقف الفعلي من الإعدادات (lostFound.maxPhotos) وبيتفحص في المسار
 const PAGE = 24;
-const MAX_OPEN_CLAIMS_PER_ITEM = 20;
 export const MIN_NAME_WORDS = 4; // اسم الطالب رباعي
 
 // حماية بسيطة للطلبات العامة: 5 طلبات كل 15 دقيقة لكل IP (في الذاكرة)
 const hits = new Map<string, number[]>();
-const publicLimiter = (req: any, _res: any, next: any) => {
-  const k = `${req.ip}`, now = Date.now(), list = (hits.get(k) ?? []).filter((t) => now - t < 15 * 60_000);
-  if (list.length >= 5) return next(bad("too_many_attempts", "محاولات كثيرة، حاول لاحقًا", "Too many attempts, try later", 429));
-  list.push(now); hits.set(k, list); next();
+const publicLimiter = async (req: any, _res: any, next: any) => {
+  try {
+    const max = await cfg("lostFound.publicClaimsPer15Min");
+    const k = `${req.ip}`, now = Date.now(), list = (hits.get(k) ?? []).filter((t) => now - t < 15 * 60_000);
+    if (list.length >= max) return next(bad("too_many_attempts", "محاولات كثيرة، حاول لاحقًا", "Too many attempts, try later", 429));
+    list.push(now); hits.set(k, list); next();
+  } catch (e) { next(e); }
 };
 export const _resetLostFoundLimiter = () => hits.clear();
 
@@ -37,7 +40,7 @@ const itemSchema = z.object({
   description: z.string().trim().max(1000).default(""),
   foundPlace: z.string().trim().max(120).nullable().optional(),
   foundDate: z.string().nullable().optional(),
-  photoFileIds: z.array(z.string()).max(MAX_LOST_PHOTOS).optional(),
+  photoFileIds: z.array(z.string()).max(SCHEMA_MAX_PHOTOS).optional(),
   status: z.enum(["found", "returned"]).optional(),
   returnedToName: z.string().trim().max(120).nullable().optional(),
   returnedToContact: z.string().trim().max(40).nullable().optional(),
@@ -50,6 +53,7 @@ function requireSuper(req: any) { if (!isSuper(req)) throw bad("permission_denie
 // الصور لازم تكون ملفات المفقودات لنفس المدرسة (اتفحص محتواها عند الرفع)
 async function checkPhotos(req: any, schoolId: string, ids: string[]) {
   const uniq = [...new Set(ids)];
+  if (uniq.length > (await cfg("lostFound.maxPhotos"))) throw bad("too_many_photos", "عدد الصور أكبر من المسموح", "Too many photos");
   const n = await prisma.fileObject.count({ where: { id: { in: uniq }, orgId: req.user.orgId, schoolId, purpose: "lostfound" } });
   if (n !== uniq.length) throw bad("file_not_found", "ملف غير موجود", "File not found");
   return uniq;
@@ -122,7 +126,7 @@ lostFoundRouter.post("/public/:token/claim/:itemId", publicLimiter, wrap(async (
   if (!school?.lostFoundPublic) throw nf();
   const item = await prisma.lostFoundItem.findFirst({ where: { id: String(req.params.itemId), schoolId: school.id, status: "found" }, select: { id: true } });
   if (!item) throw nf();
-  if ((await prisma.lostFoundClaim.count({ where: { itemId: item.id, status: "new" } })) >= MAX_OPEN_CLAIMS_PER_ITEM) throw bad("too_many_claims", "وصلت طلبات كثيرة لهذا الغرض، تواصل مع المدرسة", "Too many requests for this item, contact the school", 429);
+  if ((await prisma.lostFoundClaim.count({ where: { itemId: item.id, status: "new" } })) >= (await cfg("lostFound.maxOpenClaimsPerItem"))) throw bad("too_many_claims", "وصلت طلبات كثيرة لهذا الغرض، تواصل مع المدرسة", "Too many requests for this item, contact the school", 429);
   await prisma.lostFoundClaim.create({ data: { orgId: school.orgId, schoolId: school.id, itemId: item.id, ...claimFields(b), source: "public" } });
   res.status(201).json({ ok: true });
 }));

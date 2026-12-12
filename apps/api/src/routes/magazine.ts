@@ -8,6 +8,7 @@ import { audit } from "../core/audit";
 import { prisma } from "../core/db";
 import { authUser, HttpError, resolveSchoolId, scopeSchoolIds } from "../core/middleware";
 import { root } from "../core/uploads";
+import { cfg } from "../core/settingsRegistry";
 import { canEditMagazine, isSuper } from "../services/schoolRoles";
 import { publicFileUrl } from "./files";
 
@@ -17,7 +18,7 @@ const nf = () => new HttpError(404, "not_found", "غير موجود", "Not found
 const bad = (code: string, ar: string, en: string, status = 400) => new HttpError(status, code, ar, en);
 
 export const MAGAZINE_KINDS = ["news", "event", "competition", "honor", "other"] as const;
-export const MAX_POST_MEDIA = 12;
+const SCHEMA_MAX_MEDIA = 50; // السقف الفعلي من الإعدادات (magazine.maxPostMedia) وبيتفحص في المسار
 const PAGE = 12;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const isHttpUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "http:" || x.protocol === "https:"; } catch { return false; } };
@@ -134,7 +135,7 @@ const postSchema = z.object({
   byline: z.string().trim().max(80).nullable().optional(),
   accent: z.string().regex(HEX_COLOR).nullable().optional(),
   emoji: z.string().trim().max(8).nullable().optional(),
-  mediaFileIds: z.array(z.string()).max(MAX_POST_MEDIA).optional(),
+  mediaFileIds: z.array(z.string()).max(SCHEMA_MAX_MEDIA).optional(),
 });
 type PostIn = z.infer<typeof postSchema> | Partial<z.infer<typeof postSchema>>;
 const extra = (b: PostIn) => ({
@@ -146,6 +147,7 @@ const extra = (b: PostIn) => ({
 });
 async function checkMedia(req: any, schoolId: string, ids: string[]) {
   const uniq = [...new Set(ids)];
+  if (uniq.length > (await cfg("magazine.maxPostMedia"))) throw bad("too_many_files", "عدد الملفات أكبر من المسموح للخبر الواحد", "Too many files for one post");
   if ((await prisma.fileObject.count({ where: { id: { in: uniq }, orgId: req.user.orgId, schoolId, purpose: "magazine" } })) !== uniq.length) throw bad("file_not_found", "ملف غير موجود", "File not found");
   return uniq;
 }

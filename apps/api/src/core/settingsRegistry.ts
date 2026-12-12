@@ -52,6 +52,14 @@ export const SETTINGS = {
   "ai.dailyAdmin": { type: "int", default: 25, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل أدمن أو معلم في اليوم", en: "AI questions per admin or teacher per day", shared: true },
   "ai.dailyStudent": { type: "int", default: 10, min: 1, max: 10000, ar: "أسئلة المساعد الذكي لكل طالب في اليوم", en: "AI questions per student per day", shared: true },
   "ai.dailySchool": { type: "int", default: 250, min: 1, max: 1000000, ar: "أسئلة المساعد الذكي للمؤسسة كلها في اليوم", en: "AI questions per organization per day", shared: true },
+  // حدود المفقودات والمجلة والاختبارات والشارات (كانت ثابتة في الكود)
+  "lostFound.publicClaimsPer15Min": { type: "int", default: 5, min: 1, max: 1000, ar: "طلبات الاستلام العامة المسموحة لكل IP كل 15 دقيقة", en: "Public claims allowed per IP per 15 minutes" },
+  "lostFound.maxOpenClaimsPerItem": { type: "int", default: 20, min: 1, max: 1000, ar: "أقصى طلبات مفتوحة على غرض واحد", en: "Max open claims per item" },
+  "lostFound.maxPhotos": { type: "int", default: 4, min: 1, max: 20, ar: "أقصى صور للغرض المفقود", en: "Max photos per lost item" },
+  "magazine.maxPostMedia": { type: "int", default: 12, min: 1, max: 50, ar: "أقصى صور وفيديو للخبر الواحد", en: "Max media files per post" },
+  "gamification.lessonsBadgeCount": { type: "int", default: 10, min: 1, max: 1000, ar: "عدد الدروس لشارة «قارئ نشيط»", en: "Lessons for the active learner badge" },
+  "gamification.onTimeBadgeCount": { type: "int", default: 5, min: 1, max: 1000, ar: "عدد التسليمات في الموعد لشارة الالتزام", en: "On-time submissions for the on-time badge" },
+  "quiz.graceSeconds": { type: "int", default: 10, min: 0, max: 120, ar: "سماح تأخر الشبكة عند تسليم الاختبار (ثانية)", en: "Network grace when submitting a quiz (s)" },
   // الأكاديمي
   "academic.presets": { type: "json", default: [], ar: "قوالب الصفوف حسب المنهج والدولة", en: "Grade presets by curriculum and country" },
   "grades.defaultScale": { type: "json", default: null, ar: "مقياس الحروف الافتراضي للمنصة", en: "Platform default letter scale" },

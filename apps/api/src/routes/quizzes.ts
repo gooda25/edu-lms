@@ -4,6 +4,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { audit } from "../core/audit";
 import { prisma } from "../core/db";
+import { cfg } from "../core/settingsRegistry";
 import { authUser, HttpError } from "../core/middleware";
 import { listOf } from "../core/paging";
 import { emitQuizGrade } from "../services/integration/events";
@@ -17,7 +18,7 @@ quizzesRouter.use(authUser);
 const wrap = (fn: (req: any, res: any) => Promise<unknown>) => (req: any, res: any, next: any) => fn(req, res).catch(next);
 const nf = () => new HttpError(404, "not_found", "غير موجود", "Not found");
 const bad = (code: string, ar: string, en: string, status = 400) => new HttpError(status, code, ar, en);
-const GRACE_MS = 10_000; // سماح بسيط لتأخر الشبكة عند تسليم آخر لحظة
+const graceMs = async () => (await cfg("quiz.graceSeconds")) * 1000; // سماح بسيط لتأخر الشبكة عند تسليم آخر لحظة (من الإعدادات)
 const dec = (n: Prisma.Decimal | null) => (n === null ? null : n.toFixed(2));
 
 // ترتيب عشوائي ثابت لكل محاولة (نفس الطالب يشوف نفس الترتيب لو فتح تاني، وكل طالب ترتيب مختلف)
@@ -149,7 +150,7 @@ export async function finalizeAttempt(attemptId: string, status: "submitted" | "
   });
 }
 export async function finalizeExpiredAttempts(now = new Date()) {
-  const due = await prisma.quizAttempt.findMany({ where: { status: "in_progress", deadlineAt: { lt: new Date(now.getTime() - GRACE_MS) } }, select: { id: true, deadlineAt: true }, take: 500 });
+  const due = await prisma.quizAttempt.findMany({ where: { status: "in_progress", deadlineAt: { lt: new Date(now.getTime() - (await graceMs())) } }, select: { id: true, deadlineAt: true }, take: 500 });
   for (const d of due) await finalizeAttempt(d.id, "expired", d.deadlineAt ?? now);
   return due.length;
 }
@@ -198,7 +199,7 @@ quizzesRouter.post("/quizzes/:id/start", wrap(async (req, res) => {
     return { row: await tx.quizAttempt.create({ data: { orgId: quiz.orgId, quizId: quiz.id, studentId: req.user.id, attempt: mine.length + 1, seed: seed0, drawnIds: drawFor(quiz, seed0) ?? undefined, startedAt: now, deadlineAt: deadline } }), resumed: false as const };
   });
   // محاولة وقتها خلص وطالب يرجع لها: بنقفلها ونبدأ العد من تاني (لو لسه فيه محاولات)
-  if (att.resumed && att.row.deadlineAt && now.getTime() > att.row.deadlineAt.getTime() + GRACE_MS) {
+  if (att.resumed && att.row.deadlineAt && now.getTime() > att.row.deadlineAt.getTime() + (await graceMs())) {
     await finalizeAttempt(att.row.id, "expired", att.row.deadlineAt);
     throw bad("attempt_expired", "انتهى وقت المحاولة السابقة، ابدأ من جديد", "The previous attempt expired, start again", 409);
   }
@@ -216,7 +217,7 @@ quizzesRouter.put("/attempts/:id/answers", wrap(async (req, res) => {
   const b = z.object({ answers: z.record(z.string(), z.string().max(50)) }).parse(req.body);
   const now = new Date();
   if (a.status !== "in_progress") throw bad("attempt_closed", "المحاولة مقفولة", "The attempt is closed", 409);
-  if (a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS) { await finalizeAttempt(a.id, "expired", a.deadlineAt); throw bad("attempt_expired", "انتهى وقت المحاولة", "The attempt time is over", 409); }
+  if (a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + (await graceMs())) { await finalizeAttempt(a.id, "expired", a.deadlineAt); throw bad("attempt_expired", "انتهى وقت المحاولة", "The attempt time is over", 409); }
   // بنقبل إجابات لأسئلة الاختبار بخيارات موجودة بس
   const valid: Record<string, string> = {};
   for (const q of attemptQs(a.quiz.questions, a.drawnIds)) { const v = b.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
@@ -238,7 +239,7 @@ quizzesRouter.post("/attempts/:id/submit", wrap(async (req, res) => {
   const body = z.object({ answers: z.record(z.string(), z.string().max(50)).optional() }).parse(req.body ?? {});
   const now = new Date();
   if (a.status !== "in_progress") return res.json({ ok: true, replay: true, result: resultOf(a, now) });
-  const expired = !!a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS;
+  const expired = !!a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + (await graceMs());
   if (body.answers && !expired) {
     const valid: Record<string, string> = {};
     for (const q of attemptQs(a.quiz.questions, a.drawnIds)) { const v = body.answers[q.id]; if (v !== undefined && (q.options as any[]).some((o) => o.id === v)) valid[q.id] = v; }
@@ -253,7 +254,7 @@ quizzesRouter.post("/attempts/:id/submit", wrap(async (req, res) => {
 quizzesRouter.get("/attempts/:id", wrap(async (req, res) => {
   let a = await myAttempt(req, req.params.id);
   const now = new Date();
-  if (a.status === "in_progress" && a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + GRACE_MS) { await finalizeAttempt(a.id, "expired", a.deadlineAt); a = await myAttempt(req, a.id); }
+  if (a.status === "in_progress" && a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + (await graceMs())) { await finalizeAttempt(a.id, "expired", a.deadlineAt); a = await myAttempt(req, a.id); }
   if (a.status === "in_progress") return res.json({ attemptId: a.id, attempt: a.attempt, status: a.status, startedAt: a.startedAt, deadlineAt: a.deadlineAt, answers: a.answers, lockdown: a.quiz.lockdown, violations: (a.violations as any[]).length, questions: studentQuestions({ ...a.quiz, questions: attemptQs(a.quiz.questions, a.drawnIds) }, a.seed) });
   res.json(resultOf(a, now));
 }));
