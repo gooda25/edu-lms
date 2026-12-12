@@ -4,9 +4,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/core/package.json packages/core/
 COPY apps/api/package.json apps/api/
-RUN npm ci --workspace @lms/api --workspace @lms/shared --include-workspace-root
+RUN npm ci --workspace @lms/api --workspace @lms/shared --workspace @lms/core --include-workspace-root
 COPY packages/shared packages/shared
+COPY packages/core packages/core
 COPY apps/api apps/api
 RUN npx prisma generate --schema apps/api/prisma/schema.prisma
 ENV NODE_ENV=production PORT=4000

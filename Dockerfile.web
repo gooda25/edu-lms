@@ -1,0 +1,18 @@
+FROM node:22-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/web/package.json apps/web/
+RUN npm ci --workspace @lms/web --workspace @lms/shared --include-workspace-root
+COPY packages/shared packages/shared
+COPY apps/web apps/web
+# سكربت tokens بيولّد الألوان من ملف الهوية الموحد وقت البناء
+COPY docs/shared/design-tokens.json docs/shared/
+# عنوان الـAPI بيتحدد وقت البناء (rewrites في next.config بتتثبّت وقت البناء): --build-arg API_URL=http://<خدمة-الـAPI>:4000
+ARG API_URL
+ENV API_URL=$API_URL NEXT_TELEMETRY_DISABLED=1
+RUN npm run build --workspace @lms/web
+ENV NODE_ENV=production PORT=3000
+EXPOSE 3000
+WORKDIR /app/apps/web
+CMD ["npx", "next", "start", "-p", "3000"]
